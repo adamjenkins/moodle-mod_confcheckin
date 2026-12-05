@@ -284,4 +284,206 @@ final class marker_test extends advanced_testcase {
         // TCPDF writes an embedded image as an /XObject /Image.
         $this->assertStringContainsString('/Subtype /Image', $pdf);
     }
+
+    /**
+     * A marker image over 100 KB is flagged, one of exactly 100 KB or less is not (owner,
+     * 2026-12-05: warn, never block). The warning names the type, escaped, and both sizes.
+     */
+    public function test_large_image_warning_threshold(): void {
+        $this->resetAfterTest();
+
+        [, $context, , $banquet] = $this->create_conference();
+        $fs = get_file_storage();
+        $cases = [
+            'under' => [marker::WARN_IMAGE_BYTES - 1, false],
+            'at'    => [marker::WARN_IMAGE_BYTES, false],
+            'over'  => [marker::WARN_IMAGE_BYTES + 1, true],
+        ];
+        foreach ($cases as $label => [$bytes, $expected]) {
+            $fs->delete_area_files($context->id, 'mod_confcheckin', marker::FILEAREA, (int) $banquet->id);
+            $fs->create_file_from_string([
+                'contextid' => $context->id,
+                'component' => 'mod_confcheckin',
+                'filearea'  => marker::FILEAREA,
+                'itemid'    => (int) $banquet->id,
+                'filepath'  => '/',
+                'filename'  => 'banquet.png',
+            ], str_repeat('x', $bytes));
+
+            $file = marker::get_image_file($context, (int) $banquet->id);
+            $this->assertNotNull($file, $label);
+            $this->assertSame($bytes, (int) $file->get_filesize(), $label);
+            $this->assertSame($expected, marker::is_image_too_large($file), $label);
+        }
+
+        $warning = marker::large_image_warning($file, 'Banquet & dinner');
+        $this->assertStringContainsString('"Banquet &amp; dinner"', $warning);
+        $this->assertStringContainsString(display_size(marker::WARN_IMAGE_BYTES + 1), $warning);
+        $this->assertStringContainsString(display_size(marker::WARN_IMAGE_BYTES, 0), $warning);
+        // The limit reads as 100 KB (display_size() joins number and unit with a non-breaking space).
+        $this->assertMatchesRegularExpression('/^100\\s?KB$/u', display_size(marker::WARN_IMAGE_BYTES, 0));
+        $this->assertStringNotContainsString('[[', $warning);
+        $this->assertStringNotContainsString('[[', get_string('markerimagetoolargeshort', 'confcheckin', '1 MB'));
+    }
+
+    /**
+     * Noise image data (which compresses badly, so it is big) in a given format.
+     *
+     * @param string $format png or jpeg
+     * @param int $width Width in px
+     * @param int $height Height in px
+     * @return string The image file's bytes
+     */
+    private function noise_image(string $format, int $width, int $height): string {
+        mt_srand(42);
+        $image = imagecreatetruecolor($width, $height);
+        for ($y = 0; $y < $height; $y++) {
+            for ($x = 0; $x < $width; $x++) {
+                imagesetpixel($image, $x, $y, mt_rand(0, 0xFFFFFF));
+            }
+        }
+        ob_start();
+        $format === 'png' ? imagepng($image) : imagejpeg($image, null, 95);
+        return (string) ob_get_clean();
+    }
+
+    /**
+     * Stores a marker image with the given bytes for a ticket type, replacing any other.
+     *
+     * @param \context $context The activity's module context
+     * @param int $tickettypeid The ticket type id
+     * @param string $filename The file name (its extension sets the MIME type)
+     * @param string $content The file's bytes
+     * @return void
+     */
+    private function store_marker(\context $context, int $tickettypeid, string $filename, string $content): void {
+        $fs = get_file_storage();
+        $fs->delete_area_files($context->id, 'mod_confcheckin', marker::FILEAREA, $tickettypeid);
+        $fs->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'mod_confcheckin',
+            'filearea'  => marker::FILEAREA,
+            'itemid'    => $tickettypeid,
+            'filepath'  => '/',
+            'filename'  => $filename,
+        ], $content);
+    }
+
+    /**
+     * "Shrink this image" on a marker over 100 KB replaces it with a smaller copy at most
+     * 200 px high, in the same format and under the same name, and the next badge
+     * renders the new image (the data: URI cache is not stale).
+     */
+    public function test_shrink_image_over_limit(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        [, $context, , $banquet] = $this->create_conference();
+        $before = marker::render($context, $banquet);
+
+        foreach (['png' => 'image/png', 'jpeg' => 'image/jpeg'] as $format => $mimetype) {
+            $content = $this->noise_image($format, 400, 300);
+            $this->assertGreaterThan(marker::WARN_IMAGE_BYTES, strlen($content), $format);
+            $this->store_marker($context, (int) $banquet->id, 'banquet.' . $format, $content);
+
+            $result = marker::shrink_image($context, $DB->get_record('confcheckin_tickettype', ['id' => $banquet->id]));
+
+            $this->assertSame('shrunk', $result->status, $format);
+            $this->assertSame(strlen($content), $result->oldsize, $format);
+            $this->assertLessThan($result->oldsize, $result->newsize, $format);
+            $this->assertSame(marker::SHRINK_HEIGHT_PX, $result->height, $format);
+            $this->assertSame(267, $result->width, $format);
+
+            $file = marker::get_image_file($context, (int) $banquet->id);
+            $this->assertSame('banquet.' . $format, $file->get_filename(), $format);
+            $this->assertSame($mimetype, $file->get_mimetype(), $format);
+            $this->assertSame($result->newsize, (int) $file->get_filesize(), $format);
+            $info = getimagesizefromstring($file->get_content());
+            $this->assertSame([267, 200], [$info[0], $info[1]], $format);
+            $this->assertSame($mimetype, $info['mime'], $format);
+            $this->assertCount(1, get_file_storage()->get_area_files(
+                $context->id,
+                'mod_confcheckin',
+                marker::FILEAREA,
+                (int) $banquet->id,
+                'id',
+                false
+            ), $format);
+
+            $after = marker::render($context, $DB->get_record('confcheckin_tickettype', ['id' => $banquet->id]));
+            $this->assertStringContainsString(base64_encode($file->get_content()), $after, $format);
+            $this->assertNotSame($before, $after, $format);
+        }
+    }
+
+    /**
+     * An image of 100 KB or less is left exactly as it is, as is a missing one.
+     */
+    public function test_shrink_image_under_limit_is_untouched(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        [, $context, $conference, $banquet] = $this->create_conference();
+        $this->assertSame('noimage', marker::shrink_image($context, $conference)->status);
+
+        $content = $this->noise_image('png', 120, 90);
+        $this->assertLessThanOrEqual(marker::WARN_IMAGE_BYTES, strlen($content));
+        $this->store_marker($context, (int) $banquet->id, 'banquet.png', $content);
+        $hash = marker::get_image_file($context, (int) $banquet->id)->get_contenthash();
+
+        $result = marker::shrink_image($context, $banquet);
+
+        $this->assertSame('notlarge', $result->status);
+        $this->assertSame($hash, marker::get_image_file($context, (int) $banquet->id)->get_contenthash());
+    }
+
+    /**
+     * Shrinking needs mod/confcheckin:managetickettypes in the activity: a student is
+     * refused and the image is not changed.
+     */
+    public function test_shrink_image_requires_capability(): void {
+        $this->resetAfterTest();
+
+        [, $context, , $banquet] = $this->create_conference();
+        $this->store_marker($context, (int) $banquet->id, 'banquet.png', $this->noise_image('png', 400, 300));
+        $hash = marker::get_image_file($context, (int) $banquet->id)->get_contenthash();
+
+        $student = $this->getDataGenerator()->create_and_enrol(get_course($context->get_course_context()->instanceid), 'student');
+        $this->setUser($student);
+        $this->assertFalse(has_capability('mod/confcheckin:managetickettypes', $context));
+
+        try {
+            marker::shrink_image($context, $banquet);
+            $this->fail('A student must not be able to shrink a marker image.');
+        } catch (\required_capability_exception $e) {
+            $this->assertSame('nopermissions', $e->errorcode);
+            $this->assertStringContainsString(get_capability_string('mod/confcheckin:managetickettypes'), $e->getMessage());
+        }
+        $this->assertSame($hash, marker::get_image_file($context, (int) $banquet->id)->get_contenthash());
+    }
+
+    /**
+     * The shrink button opens the confirm page and carries the dialogue's question and the
+     * confirmed action URL (with sesskey); the question says what will happen.
+     */
+    public function test_shrink_button(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        [, $context, , $banquet] = $this->create_conference();
+        $this->store_marker($context, (int) $banquet->id, 'banquet.png', $this->noise_image('png', 400, 300));
+        $file = marker::get_image_file($context, (int) $banquet->id);
+
+        $html = marker::shrink_button($file, $banquet);
+
+        $this->assertStringContainsString('href="https://www.example.com/moodle/mod/confcheckin/shrinkmarker.php?tickettypeid='
+            . $banquet->id . '"', $html);
+        $this->assertStringContainsString('confirm=1&amp;sesskey=' . sesskey(), $html);
+        $this->assertStringContainsString('>' . get_string('markershrink', 'confcheckin') . '</a>', $html);
+        $question = marker::shrink_question($file, (string) $banquet->name);
+        $this->assertStringContainsString('200 px', $question);
+        $this->assertStringContainsString('not kept', $question);
+        $this->assertStringNotContainsString('[[', $question . $html);
+    }
 }

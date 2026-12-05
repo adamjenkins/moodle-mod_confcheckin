@@ -37,7 +37,7 @@ php admin/cli/upgrade.php
 
 - Ticket QR tokens are cryptographically random and globally unique; a restored ticket always gets a fresh token, and each ticket type's sold count is recomputed from the tickets that actually exist.
 - The badge/ticket placeholder delimiter is a site-wide admin setting (default `[[ ]]`).
-- Marker images: PNG, JPEG or GIF, one per ticket type (the site's upload limit applies; keep it small, as it is embedded in every badge), uploaded in the ticket type form's *Badge marker* section. They are printed 36 px high (about 12 mm) with the width in proportion, which suits a small symbol beside a name, and are embedded in the PDF as inline data (no URL or server path is ever read). These are the three formats TCPDF embeds from inline data; SVG is not accepted for that reason.
+- Marker images: PNG, JPEG or GIF, one per ticket type (the site's upload limit applies; keep it under 100 KB, as the whole file is embedded in every badge: a bigger one is saved, but with a warning that the badge export will be huge and slow, and the ticket type list keeps flagging it; both offer an optional *Shrink this image* button which, after a confirm, replaces it with a copy about 200 px high in the same format), uploaded in the ticket type form's *Badge marker* section. They are printed 36 px high (about 12 mm) with the width in proportion, which suits a small symbol beside a name, and are embedded in the PDF as inline data (no URL or server path is ever read). These are the three formats TCPDF embeds from inline data; SVG is not accepted for that reason.
 - The Moodle-app view uses the `<core-iframe>` site-plugins pattern and has not been verified against a real app build in this environment.
 
 ## License

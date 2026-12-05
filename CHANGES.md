@@ -12,6 +12,11 @@
 - Each person gets one badge, printed from their ticket whose type comes first in the display
   order, carrying the markers of their other tickets. "Download all badges" now gives one badge
   per person instead of one per ticket.
+- A marker image over 100 KB is still saved, but saving it shows a warning that it will make
+  every badge and the badge export huge and slow, and the ticket type list flags it until a
+  smaller image replaces it. Both offer an optional "Shrink this image" button: after a confirm,
+  it replaces the image with a copy about 200 px high in the same format (the original is not
+  kept). Nothing is shrunk unless the organiser chooses it.
 
 ## v0.1.4
 

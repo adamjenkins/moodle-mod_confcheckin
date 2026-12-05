@@ -212,3 +212,9 @@
     max-height: 2rem;
     width: auto;
 }
+
+/* The "image too large" badge in the ticket type list wraps inside its cell. */
+.badge.mod_confcheckin-marker-toolarge {
+    white-space: normal;
+    text-align: left;
+}

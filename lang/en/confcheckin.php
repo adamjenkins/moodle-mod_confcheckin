@@ -21,6 +21,7 @@
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 $string['addpromocode'] = 'Add promo code';
 $string['addtickettype'] = 'Add ticket type';
 $string['addtogroup'] = 'Add ticket holders to group';
@@ -128,7 +129,17 @@ $string['managetickettypes'] = 'Manage ticket types';
 $string['markerheader'] = 'Badge marker';
 $string['markerheader_help'] = 'A marker shows on a badge that its holder also holds this ticket type, for example a small banquet symbol on a conference badge. Each ticket type has its own placeholder, shown on the templates page and in the Badge marker column of the ticket type list. It prints the marker when the holder holds this ticket type and nothing when they do not.';
 $string['markerimage'] = 'Marker image';
-$string['markerimage_help'] = 'Optional. One PNG, JPEG or GIF image. It is printed 12 mm high on PDFs, with its width in proportion, so a simple square symbol works best. Keep the file small (a few tens of KB is plenty): it is embedded in every badge.';
+$string['markerimage_help'] = 'Optional. One PNG, JPEG or GIF image. It is printed 12 mm high on PDFs, with its width in proportion, so a simple square symbol works best. Keep the file under 100 KB (a few tens of KB is plenty): the whole file is embedded in every badge, so a bigger image makes the badge export huge and slow. A bigger file is still accepted, with a warning.';
+$string['markerimagetoolarge'] = 'Warning: the marker image of "{$a->name}" is {$a->size}, over the {$a->limit} limit. It has been saved, but the whole image is embedded in every badge PDF, so it makes each badge and the bulk badge export huge and slow, and the export could time out or run out of memory. Upload a smaller logo: a few tens of KB is plenty for a 12 mm marker.';
+$string['markerimagetoolargeshort'] = 'Image too large ({$a}): badge exports will be huge';
+$string['markershrink'] = 'Shrink this image';
+$string['markershrinkconfirm'] = 'Shrink the marker image of "{$a->name}" ({$a->size})? The stored image will be replaced by a resized copy about {$a->height} px high, in the same format. That is still sharp at the 12 mm print size. The original file is not kept. Do you wish to continue?';
+$string['markershrinknoimage'] = 'This ticket type has no marker image, so there is nothing to shrink.';
+$string['markershrinknotlarge'] = 'The marker image of "{$a->name}" is not over {$a->limit}, so it was left as it is.';
+$string['markershrinknotsmaller'] = 'The marker image of "{$a->name}" was left as it is: a resized copy would not have been smaller than the original ({$a->oldsize}).';
+$string['markershrinktitle'] = 'Shrink marker image';
+$string['markershrinkunreadable'] = 'The marker image of "{$a->name}" could not be read as an image, so it was left as it is.';
+$string['markershrunk'] = 'The marker image of "{$a->name}" was shrunk from {$a->oldsize} to {$a->newsize} ({$a->width} × {$a->height} px).';
 $string['markertext'] = 'Marker text';
 $string['markertext_help'] = 'Optional. A short code of up to 32 characters, for example "B" or "Banquet", printed after the marker image. A ticket type with neither text nor image prints its name instead.';
 $string['maxperuser'] = 'Max tickets per user';

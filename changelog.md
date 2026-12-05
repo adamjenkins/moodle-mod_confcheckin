@@ -14,6 +14,15 @@
   first by ticket type `sortorder`, type id, ticket id.
 - `confcheckin_pluginfile()` serving marker images to ticket type managers.
 - Ticket type form: Badge marker section (text, image), help on Display order.
+- Marker images over `marker::WARN_IMAGE_BYTES` (100 KB) are saved unchanged but warned about:
+  a warning notification after saving (`markerimagetoolarge`) and a badge in the ticket type
+  list's Badge marker column (`markerimagetoolargeshort`). `marker::is_image_too_large()`,
+  `marker::large_image_warning()`.
+- Optional "Shrink this image" with both warnings: `shrinkmarker.php` (confirm page without
+  JavaScript; sesskey and `mod/confcheckin:managetickettypes`, activity taken from the ticket
+  type record), AMD `mod_confcheckin/shrinkmarker` (confirm dialogue), `marker::shrink_image()`
+  (GD, at most `marker::SHRINK_HEIGHT_PX` = 200 px high, same format and file name, kept only if
+  smaller; bumps the type's `timemodified` and clears the marker image request cache).
 
 ### Changed
 

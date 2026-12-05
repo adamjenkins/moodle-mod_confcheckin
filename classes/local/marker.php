@@ -53,6 +53,18 @@ class marker {
     /** @var int Longest marker text, matching confcheckin_tickettype.markertext's char(32). */
     public const MAXTEXTLENGTH = 32;
 
+    /**
+     * @var int Marker images bigger than this (100 KB) are saved but warned about: each one is
+     * embedded whole in every badge PDF, so a big one makes the bulk badge export huge and slow.
+     */
+    public const WARN_IMAGE_BYTES = 102400;
+
+    /**
+     * @var int Height the optional "Shrink this image" action resizes a marker image to, in px:
+     * about 400 dpi at the 12 mm print height, so still sharp on the badge.
+     */
+    public const SHRINK_HEIGHT_PX = 200;
+
     /** @var string[] Image MIME types a marker may have. */
     public const IMAGE_MIMETYPES = ['image/png', 'image/jpeg', 'image/gif'];
 
@@ -81,6 +93,194 @@ class marker {
             'maxbytes'       => 0,
             'accepted_types' => ['.png', '.jpg', '.jpeg', '.gif'],
         ];
+    }
+
+    /**
+     * Whether a marker image is over the warning size (WARN_IMAGE_BYTES). Exactly 100 KB is
+     * not over. Used only to warn: a large image is never refused or resized.
+     *
+     * @param \stored_file $file The marker image
+     * @return bool
+     */
+    public static function is_image_too_large(\stored_file $file): bool {
+        return (int) $file->get_filesize() > self::WARN_IMAGE_BYTES;
+    }
+
+    /**
+     * The warning shown for a marker image over the warning size.
+     *
+     * @param \stored_file $file The marker image
+     * @param string $tickettypename The ticket type's name as stored
+     * @return string HTML-safe text (the name is formatted and escaped)
+     */
+    public static function large_image_warning(\stored_file $file, string $tickettypename): string {
+        return get_string('markerimagetoolarge', 'mod_confcheckin', (object) [
+            'name'  => s(format_string($tickettypename, true, ['escape' => false])),
+            'size'  => display_size((int) $file->get_filesize()),
+            'limit' => display_size(self::WARN_IMAGE_BYTES, 0),
+        ]);
+    }
+
+    /**
+     * The optional "Shrink this image" action (owner, 2026-12-05: offered with the size
+     * warning, never automatic): replaces a ticket type's marker image, when it is over the
+     * warning size, by a copy at most SHRINK_HEIGHT_PX high, in the same format (PNG, JPEG or
+     * GIF) and under the same name. The original is not kept. If the copy would not be
+     * smaller, the original stays.
+     *
+     * Core's resize_image_from_image() always writes PNG, which would turn a JPEG photo into
+     * a bigger PNG, so GD is called directly to keep the format.
+     *
+     * @param \context $context The activity's module context
+     * @param \stdClass $tickettype The confcheckin_tickettype record
+     * @return \stdClass status ('shrunk', 'notsmaller', 'notlarge', 'unreadable', 'noimage'),
+     *     oldsize, newsize, width, height (the new size and dimensions when shrunk, else the old)
+     */
+    public static function shrink_image(\context $context, \stdClass $tickettype): \stdClass {
+        global $DB;
+
+        require_capability('mod/confcheckin:managetickettypes', $context);
+
+        $result = (object) ['status' => 'noimage', 'oldsize' => 0, 'newsize' => 0, 'width' => 0, 'height' => 0];
+        $file = self::get_image_file($context, (int) $tickettype->id);
+        if (!$file) {
+            return $result;
+        }
+        $result->oldsize = $result->newsize = (int) $file->get_filesize();
+
+        $content = $file->get_content();
+        $info = @getimagesizefromstring($content);
+        if ($info) {
+            [$result->width, $result->height] = [(int) $info[0], (int) $info[1]];
+        }
+        if (!self::is_image_too_large($file)) {
+            $result->status = 'notlarge';
+            return $result;
+        }
+
+        $data = $info ? self::resize_image_data($content, $file->get_mimetype(), (int) $info[0], (int) $info[1]) : null;
+        if ($data === null) {
+            $result->status = 'unreadable';
+            return $result;
+        }
+        if (strlen($data['content']) >= $result->oldsize) {
+            $result->status = 'notsmaller';
+            return $result;
+        }
+
+        $record = [
+            'contextid' => $file->get_contextid(),
+            'component' => $file->get_component(),
+            'filearea'  => $file->get_filearea(),
+            'itemid'    => $file->get_itemid(),
+            'filepath'  => $file->get_filepath(),
+            'filename'  => $file->get_filename(),
+            'userid'    => $file->get_userid(),
+            'author'    => $file->get_author(),
+            'license'   => $file->get_license(),
+        ];
+        $file->delete();
+        get_file_storage()->create_file_from_string($record, $data['content']);
+
+        // The data: URI cache is keyed by timemodified; move it on and drop this request's copy.
+        $DB->set_field('confcheckin_tickettype', 'timemodified', time(), ['id' => $tickettype->id]);
+        \cache::make_from_params(\cache_store::MODE_REQUEST, 'mod_confcheckin', 'markerimages')->purge();
+
+        $result->status = 'shrunk';
+        $result->newsize = strlen($data['content']);
+        $result->width = $data['width'];
+        $result->height = $data['height'];
+
+        return $result;
+    }
+
+    /**
+     * Resizes image data to at most SHRINK_HEIGHT_PX high (never enlarging), keeping its
+     * format and, for PNG and GIF, its transparency.
+     *
+     * @param string $content The image file's bytes
+     * @param string $mimetype image/png, image/jpeg or image/gif
+     * @param int $width The image's width in px
+     * @param int $height The image's height in px
+     * @return array{content: string, width: int, height: int}|null Null if GD cannot read or write it
+     */
+    private static function resize_image_data(string $content, string $mimetype, int $width, int $height): ?array {
+        if ($width < 1 || $height < 1 || !function_exists('imagecreatefromstring')) {
+            return null;
+        }
+        $source = @imagecreatefromstring($content);
+        if (!$source) {
+            return null;
+        }
+
+        $newheight = min($height, self::SHRINK_HEIGHT_PX);
+        $newwidth = max(1, (int) round($width * $newheight / $height));
+        $image = imagecreatetruecolor($newwidth, $newheight);
+        if ($mimetype === 'image/jpeg') {
+            imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
+        } else {
+            imagealphablending($image, false);
+            $transparent = imagecolorallocatealpha($image, 0, 0, 0, 127);
+            imagefill($image, 0, 0, $transparent);
+            imagesavealpha($image, true);
+            if ($mimetype === 'image/gif') {
+                imagecolortransparent($image, $transparent);
+            }
+        }
+        imagecopyresampled($image, $source, 0, 0, 0, 0, $newwidth, $newheight, $width, $height);
+
+        ob_start();
+        $written = match ($mimetype) {
+            'image/png'  => imagepng($image, null, 9),
+            'image/jpeg' => imagejpeg($image, null, 85),
+            'image/gif'  => imagegif($image),
+            default      => false,
+        };
+        $data = ob_get_clean();
+
+        return ($written && $data !== false && $data !== '')
+            ? ['content' => $data, 'width' => $newwidth, 'height' => $newheight]
+            : null;
+    }
+
+    /**
+     * The "Shrink this image" button shown with the size warning. Its link opens the
+     * confirm page (shrinkmarker.php), which works without JavaScript; the
+     * mod_confcheckin/shrinkmarker module shows the same question in a dialogue instead
+     * and goes straight to the confirmed action URL.
+     *
+     * @param \stored_file $file The marker image
+     * @param \stdClass $tickettype The confcheckin_tickettype record
+     * @return string HTML
+     */
+    public static function shrink_button(\stored_file $file, \stdClass $tickettype): string {
+        $url = new \moodle_url('/mod/confcheckin/shrinkmarker.php', ['tickettypeid' => (int) $tickettype->id]);
+        $confirmurl = new \moodle_url($url, ['confirm' => 1, 'sesskey' => sesskey()]);
+
+        return \html_writer::link($url, get_string('markershrink', 'confcheckin'), [
+            'class'           => 'btn btn-sm btn-secondary mod_confcheckin-shrinkmarker',
+            'data-action'     => 'mod_confcheckin-shrinkmarker',
+            'data-confirmurl' => $confirmurl->out(false),
+            'data-title'      => get_string('markershrinktitle', 'confcheckin'),
+            'data-question'   => self::shrink_question($file, (string) $tickettype->name),
+            'data-continue'   => get_string('continue'),
+        ]);
+    }
+
+    /**
+     * The confirm question for shrinking a marker image: what will happen, then
+     * "Do you wish to continue?".
+     *
+     * @param \stored_file $file The marker image
+     * @param string $tickettypename The ticket type's name as stored
+     * @return string HTML-safe text
+     */
+    public static function shrink_question(\stored_file $file, string $tickettypename): string {
+        return get_string('markershrinkconfirm', 'confcheckin', (object) [
+            'name'   => s(format_string($tickettypename, true, ['escape' => false])),
+            'size'   => display_size((int) $file->get_filesize()),
+            'height' => self::SHRINK_HEIGHT_PX,
+        ]);
     }
 
     /**

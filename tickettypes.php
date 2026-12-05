@@ -234,6 +234,19 @@ if ($tickettypeform->is_cancelled()) {
         marker::filemanager_options()
     );
 
+    // A big marker image is saved as uploaded, never refused or resized (owner,
+    // 2026-12-05), but it is embedded in every badge PDF, so warn about it now and offer
+    // the optional "Shrink this image" action; the ticket type list keeps showing both
+    // while it stays.
+    $markerfile = marker::get_image_file($context, (int) $tickettypeid);
+    if ($markerfile && marker::is_image_too_large($markerfile)) {
+        $record->id = (int) $tickettypeid;
+        \core\notification::warning(
+            marker::large_image_warning($markerfile, (string) $record->name) . ' '
+                . marker::shrink_button($markerfile, $record)
+        );
+    }
+
     // Retroactively grant to CURRENT group members/enrolled users -- without this,
     // only someone who joins/enrols AFTER this save would ever receive a ticket via
     // classes/observer.php's real-time handlers (Phase 4.5 follow-up).
@@ -250,6 +263,11 @@ if ($tickettypeform->is_cancelled()) {
         \core\output\notification::NOTIFY_SUCCESS
     );
 }
+
+// The confirm dialogue of the "Shrink this image" buttons (in the list and in a queued
+// size warning, whose copy is cleaned of its data-* attributes and borrows them from the
+// list's button); without JavaScript each button opens shrinkmarker.php's confirm page.
+$PAGE->requires->js_call_amd('mod_confcheckin/shrinkmarker', 'init');
 
 // The activity name is already shown by core's page/activity header (see view.php).
 $headinglevel = $PAGE->activityheader->get_heading_level();
@@ -420,6 +438,13 @@ function confcheckin_marker_cell(context_module $context, stdClass $tickettype):
             'alt'   => get_string('markerimage', 'confcheckin'),
             'class' => 'mod_confcheckin-marker-preview',
         ]);
+        if (marker::is_image_too_large($file)) {
+            $parts[] = html_writer::span(
+                get_string('markerimagetoolargeshort', 'confcheckin', display_size((int) $file->get_filesize())),
+                'badge bg-warning text-dark mod_confcheckin-marker-toolarge'
+            );
+            $parts[] = marker::shrink_button($file, $tickettype);
+        }
     }
     if (trim((string) ($tickettype->markertext ?? '')) !== '') {
         $parts[] = html_writer::span(s($tickettype->markertext), 'mod_confcheckin-marker-text');
