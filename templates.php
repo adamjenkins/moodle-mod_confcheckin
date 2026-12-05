@@ -128,10 +128,12 @@ $placeholdernames = [
     'fullname', 'email', 'tickettype', 'cost', 'confcheckinname', 'coursefullname', 'courseshortname',
     'origin', 'qrtoken', 'qrcode',
 ];
-$placeholderlist = implode(', ', array_map([placeholder::class, 'wrap'], $placeholdernames));
+// Escaped: the delimiters are an admin setting, and this notification is HTML.
+$wrapescaped = static fn (string $name): string => s(placeholder::wrap($name));
+$placeholderlist = implode(', ', array_map($wrapescaped, $placeholdernames));
 $presenterplaceholderlist = implode(
     ', ',
-    array_map([placeholder::class, 'wrap'], ['presentationinfo', 'submissiontitle', 'track'])
+    array_map($wrapescaped, ['presentationinfo', 'submissiontitle', 'track'])
 );
 echo $OUTPUT->notification(
     get_string('templateplaceholders', 'confcheckin', (object) [

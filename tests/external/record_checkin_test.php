@@ -106,4 +106,31 @@ final class record_checkin_test extends advanced_testcase {
         $this->expectException(\required_capability_exception::class);
         record_checkin::execute($cmid, $ticket->qrtoken);
     }
+
+    /**
+     * In separate groups, a scanner without moodle/site:accessallgroups checks in only
+     * their own group's holders, as the check-in report's toggle does (preflight 1c,
+     * 2026-12-05: a QR scan checked in any holder of the activity). Another group's
+     * token gets the unknown-token error and records nothing.
+     */
+    public function test_separate_groups_scanner_cannot_check_in_other_group(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        [$cm, $context, $teacher, $ticketa, $ticketb] = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin')
+            ->create_separate_groups_fixture('mod/confcheckin:scancheckin');
+        $this->assertFalse(has_capability('moodle/site:accessallgroups', $context, $teacher));
+        $this->setUser($teacher);
+
+        $result = record_checkin::execute((int) $cm->id, $ticketa->qrtoken);
+        $this->assertSame((int) $ticketa->id, $result['ticketid']);
+
+        try {
+            record_checkin::execute((int) $cm->id, $ticketb->qrtoken);
+            $this->fail('A scanner checked in a holder from another group.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:invalidqrtoken', $e->errorcode);
+        }
+        $this->assertFalse($DB->record_exists('confcheckin_checkin', ['ticketid' => $ticketb->id]));
+    }
 }

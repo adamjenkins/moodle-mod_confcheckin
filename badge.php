@@ -40,7 +40,7 @@
 require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
-use mod_confcheckin\local\checkin_service;
+use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\pdf_generator;
 use mod_confcheckin\local\ticket_service;
 
@@ -66,23 +66,7 @@ if (!$ticket) {
     throw new \moodle_exception('error:invalidticket', 'confcheckin');
 }
 
-$isowner = (int) $ticket->userid === (int) $USER->id;
-if ($type === 'certificate') {
-    if ($isowner) {
-        require_capability('mod/confcheckin:viewowncertificate', $context);
-    } else {
-        require_capability('mod/confcheckin:downloadbadges', $context);
-    }
-    if (!checkin_service::has_checked_in((int) $ticket->id)) {
-        throw new \moodle_exception('error:certificatenotready', 'confcheckin');
-    }
-} else if (!$isowner) {
-    require_capability('mod/confcheckin:downloadbadges', $context);
-}
-
-if ($type === 'receipt' && $ticket->origin !== 'purchase') {
-    throw new \moodle_exception('error:noreceiptforfree', 'confcheckin');
-}
+instance_helper::require_ticket_download($cm, $context, $ticket, $type, (int) $USER->id);
 
 if ($type === 'badge') {
     // A person wears one badge whichever of their tickets the link names

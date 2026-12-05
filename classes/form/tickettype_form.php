@@ -74,7 +74,8 @@ class tickettype_form extends \moodleform {
         $mform->addRule('name', get_string('maximumchars', '', 255), 'maxlength', 255, 'client');
 
         $mform->addElement('text', 'price', get_string('price', 'confcheckin'), ['size' => 10]);
-        $mform->setType('price', PARAM_RAW);
+        // Not PARAM_FLOAT: validation() parses the decimal itself (confcheckin_parse_price()).
+        $mform->setType('price', PARAM_NOTAGS);
         $mform->setDefault('price', '0.00');
         $mform->addRule('price', null, 'required', null, 'client');
         $mform->addHelpButton('price', 'price', 'confcheckin');
@@ -84,11 +85,13 @@ class tickettype_form extends \moodleform {
         $mform->setDefault('currency', 'JPY');
 
         $mform->addElement('text', 'capacity', get_string('capacity', 'confcheckin'), ['size' => 6]);
-        $mform->setType('capacity', PARAM_RAW);
+        // Not PARAM_INT: blank means unlimited, which PARAM_INT would turn into 0; validation() parses it.
+        $mform->setType('capacity', PARAM_NOTAGS);
         $mform->addHelpButton('capacity', 'capacity', 'confcheckin');
 
         $mform->addElement('text', 'maxperuser', get_string('maxperuser', 'confcheckin'), ['size' => 6]);
-        $mform->setType('maxperuser', PARAM_RAW);
+        // Not PARAM_INT: blank means unlimited, which PARAM_INT would turn into 0; validation() parses it.
+        $mform->setType('maxperuser', PARAM_NOTAGS);
         $mform->setDefault('maxperuser', 1);
         $mform->addHelpButton('maxperuser', 'maxperuser', 'confcheckin');
 

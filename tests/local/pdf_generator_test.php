@@ -176,13 +176,17 @@ final class pdf_generator_test extends advanced_testcase {
             $this->assertSame('<p>ok</p>', pdf_generator::inline_images('<p>' . $tag . 'ok</p>'), $tag);
         }
 
-        // Blocked before any connection is made, so no network is needed.
+        // Blocked before any connection is made, so no network is needed. The host is listed
+        // as an image host, so this shows the site's blocked hosts still apply to listed hosts.
+        set_config('imagehosts', '127.0.0.1', 'mod_confcheckin');
         set_config('curlsecurityblockedhosts', "127.0.0.1\nlocalhost");
         $this->assertSame('<p></p>', pdf_generator::inline_images('<p><img src="http://127.0.0.1:8080/logo.png"></p>'));
         // The core url_blocked event reports the block through debugging().
         $this->assertDebuggingCalled();
 
-        // A remote image that comes back as a real PNG is inlined as a data: URI.
+        // A remote image that comes back as a real PNG is inlined as a data: URI (from a
+        // host the administrator listed: test_inline_images_fetches_only_allowed_hosts()).
+        set_config('imagehosts', 'example.com', 'mod_confcheckin');
         \curl::mock_response(base64_decode($png));
         $inlined = pdf_generator::inline_images('<p><img src="https://example.com/logo.png" alt="logo"></p>');
         $this->assertSame('<p><img src="data:image/png;base64,' . $png . '" alt="logo"></p>', $inlined);
@@ -223,5 +227,32 @@ final class pdf_generator_test extends advanced_testcase {
         $this->assertFalse($fileexists->invoke($pdf, $other));
         $this->assertFalse($getcontents->invoke($pdf, $other));
         unlink($other);
+    }
+
+    /**
+     * Template images are fetched only from this site or from the hosts an administrator
+     * lists (preflight 7g, 2026-12-05: any http(s) URL a template author wrote was
+     * fetched by the server).
+     */
+    public function test_inline_images_fetches_only_allowed_hosts(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+        $inlined = '<p><img src="data:image/png;base64,' . $png . '"></p>';
+
+        // Not listed: dropped, and never requested (the mock response stays queued).
+        \curl::mock_response(base64_decode($png));
+        $this->assertSame('<p></p>', pdf_generator::inline_images('<p><img src="https://images.example.org/logo.png"></p>'));
+
+        // Listed by the administrator (one host per line, case ignored).
+        set_config('imagehosts', "cdn.example.net\nIMAGES.example.org", 'mod_confcheckin');
+        $this->assertSame($inlined, pdf_generator::inline_images('<p><img src="https://images.example.org/logo.png"></p>'));
+
+        // A subdomain of a listed host is not the host.
+        \curl::mock_response(base64_decode($png));
+        $this->assertSame('<p></p>', pdf_generator::inline_images('<p><img src="https://evil.images.example.org/x.png"></p>'));
+
+        // This site's own address is always allowed.
+        $this->assertSame($inlined, pdf_generator::inline_images('<p><img src="' . $CFG->wwwroot . '/logo.png"></p>'));
     }
 }

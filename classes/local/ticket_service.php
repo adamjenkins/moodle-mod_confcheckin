@@ -695,6 +695,65 @@ class ticket_service {
     }
 
     /**
+     * The tickets one bulk download (badges.php) puts in its ZIP: one badge ticket per
+     * holder for badges, purchased tickets only for receipts (a free or promo ticket has
+     * nothing to receipt), checked-in tickets only for certificates, every ticket for
+     * tickets; in separate groups, only holders the viewer can reach.
+     *
+     * @param \stdClass $confcheckin The confcheckin record
+     * @param string $type badge, ticket, receipt or certificate
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param int $viewerid The user downloading
+     * @return \stdClass[] confcheckin_ticket records keyed by ticket id
+     */
+    public static function get_download_tickets(\stdClass $confcheckin, string $type, $cm, int $viewerid): array {
+        global $DB;
+
+        $tickets = $DB->get_records('confcheckin_ticket', ['confcheckin' => $confcheckin->id], 'id ASC');
+        if ($type === 'badge') {
+            // One badge per person, not per ticket (MoodleMoot 2027 spec item 4): someone
+            // holding Conference and Banquet tickets gets one badge, carrying the Banquet
+            // marker through its placeholder -- see get_badge_ticket().
+            $tickets = self::get_badge_tickets((int) $confcheckin->id);
+        } else if ($type === 'receipt') {
+            // No receipt for free/promo tickets -- Phase 4.3 decision, see badge.php.
+            $tickets = array_filter($tickets, static fn (\stdClass $ticket): bool => $ticket->origin === 'purchase');
+        } else if ($type === 'certificate') {
+            // One query for the whole set, not one has_checked_in() query per ticket
+            // (FABLE.md review, 2026-07-09) -- this bulk ZIP export loops every ticket
+            // of the instance.
+            $checkedinticketids = [];
+            if ($tickets) {
+                [$insql, $inparams] = $DB->get_in_or_equal(array_keys($tickets));
+                $checkedinticketids = $DB->get_records_select_menu(
+                    'confcheckin_checkin',
+                    "ticketid $insql",
+                    $inparams,
+                    '',
+                    'ticketid, id'
+                );
+            }
+            $tickets = array_filter(
+                $tickets,
+                static fn (\stdClass $ticket): bool => isset($checkedinticketids[(int) $ticket->id])
+            );
+        }
+
+        // In separate groups, only the holders the viewer can reach (preflight 7h,
+        // 2026-12-05): see instance_helper::can_access_holder().
+        $groupids = instance_helper::restricted_group_ids($cm, \context_module::instance($cm->id), $viewerid);
+        if ($groupids !== null) {
+            $memberids = [];
+            foreach ($groupids as $groupid) {
+                $memberids += groups_get_members($groupid, 'u.id');
+            }
+            $tickets = array_filter($tickets, static fn (\stdClass $ticket): bool => isset($memberids[(int) $ticket->userid]));
+        }
+
+        return $tickets;
+    }
+
+    /**
      * Shared query for get_badge_ticket()/get_badge_tickets(): the first ticket per
      * user in ticket type order.
      *

@@ -50,10 +50,13 @@ class checkin_service {
      * @param int $confcheckinid The confcheckin instance id the scan happened in
      * @param string $qrtoken The scanned confcheckin_ticket.qrtoken value
      * @param int $scannedby The user id performing the scan
+     * @param \cm_info|\stdClass|null $cm The activity's course module, to apply the group
+     *     rule (instance_helper::can_access_holder()); the scanner web service always passes it
      * @return array{ticketid: int, fullname: string, tickettype: string, alreadycheckedin: bool}
-     * @throws \moodle_exception if no ticket has this token, or it belongs to a different instance
+     * @throws \moodle_exception if no ticket has this token, it belongs to a different
+     *     instance, or its holder is outside the scanner's groups
      */
-    public static function record_checkin(int $confcheckinid, string $qrtoken, int $scannedby): array {
+    public static function record_checkin(int $confcheckinid, string $qrtoken, int $scannedby, $cm = null): array {
         global $DB;
 
         $qrtoken = trim($qrtoken);
@@ -63,6 +66,15 @@ class checkin_service {
         }
         if ((int) $ticket->confcheckin !== $confcheckinid) {
             throw new \moodle_exception('error:qrtokenwrongevent', 'confcheckin');
+        }
+        // In separate groups a scanner checks in only their own groups' holders, as the
+        // check-in report does (preflight 1c, 2026-12-05). The unknown-token error, so a
+        // scan reveals nothing about holders outside them.
+        if (
+            $cm !== null
+                && !instance_helper::can_access_holder($cm, \context_module::instance($cm->id), (int) $ticket->userid, $scannedby)
+        ) {
+            throw new \moodle_exception('error:invalidqrtoken', 'confcheckin');
         }
 
         $existing = $DB->get_record('confcheckin_checkin', ['ticketid' => $ticket->id]);

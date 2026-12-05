@@ -25,9 +25,69 @@
 /**
  * Test data generator for mod_confcheckin.
  *
- * No custom behaviour is needed yet; this simply enables
- * $this->getDataGenerator()->create_module('confcheckin', ...) in tests,
- * which delegates to confcheckin_add_instance() via the parent class.
+ * create_module('confcheckin', ...) delegates to confcheckin_add_instance() via the
+ * parent class; create_separate_groups_fixture() builds the group-mode fixture the
+ * check-in, report and badge download tests share.
  */
 class mod_confcheckin_generator extends testing_module_generator {
+    /**
+     * Builds an activity in separate groups with groups A and B, a holder in each with a
+     * ticket, and a non-editing teacher in group A only, granted $capability. The teacher
+     * role lacks moodle/site:accessallgroups by default, so the group mode applies.
+     *
+     * @param string $capability The capability the teacher is given in the activity
+     * @return array{0: \cm_info, 1: \context_module, 2: \stdClass, 3: \stdClass, 4: \stdClass}
+     *     [$cm, $context, $teacher, $ticketa, $ticketb]
+     */
+    public function create_separate_groups_fixture(string $capability): array {
+        global $DB;
+
+        $generator = $this->datagenerator;
+        $course = $generator->create_course(['summary' => '']);
+        $confcheckin = $generator->create_module('confcheckin', ['course' => $course->id, 'groupmode' => SEPARATEGROUPS]);
+        $cm = get_fast_modinfo($course)->get_cm($confcheckin->cmid);
+        $context = \context_module::instance($cm->id);
+
+        $groupa = $generator->create_group(['courseid' => $course->id]);
+        $groupb = $generator->create_group(['courseid' => $course->id]);
+        $teacher = $generator->create_and_enrol($course, 'teacher');
+        $holdera = $generator->create_and_enrol($course, 'student');
+        $holderb = $generator->create_and_enrol($course, 'student');
+        $generator->create_group_member(['groupid' => $groupa->id, 'userid' => $teacher->id]);
+        $generator->create_group_member(['groupid' => $groupa->id, 'userid' => $holdera->id]);
+        $generator->create_group_member(['groupid' => $groupb->id, 'userid' => $holderb->id]);
+
+        $teacherrole = $DB->get_field('role', 'id', ['shortname' => 'teacher'], MUST_EXIST);
+        assign_capability($capability, CAP_ALLOW, $teacherrole, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        $tickettypeid = $DB->insert_record('confcheckin_tickettype', (object) [
+            'confcheckin'  => $confcheckin->id,
+            'name'         => 'Conference',
+            'price'        => '0.00',
+            'currency'     => 'JPY',
+            'sortorder'    => 0,
+            'visible'      => 1,
+            'soldcount'    => 2,
+            'timecreated'  => time(),
+            'timemodified' => time(),
+        ]);
+        $tickets = [];
+        foreach ([$holdera, $holderb] as $holder) {
+            $ticket = (object) [
+                'confcheckin'  => $confcheckin->id,
+                'tickettypeid' => $tickettypeid,
+                'userid'       => $holder->id,
+                'origin'       => 'free',
+                'promocodeid'  => null,
+                'qrtoken'      => \mod_confcheckin\local\ticket_service::generate_qrtoken(),
+                'timecreated'  => time(),
+                'timemodified' => time(),
+            ];
+            $ticket->id = (int) $DB->insert_record('confcheckin_ticket', $ticket);
+            $tickets[] = $ticket;
+        }
+
+        return [$cm, $context, $teacher, $tickets[0], $tickets[1]];
+    }
 }

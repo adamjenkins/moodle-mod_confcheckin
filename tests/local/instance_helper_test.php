@@ -120,4 +120,50 @@ final class instance_helper_test extends advanced_testcase {
         $this->assertNotNull($wronginstancemessage);
         $this->assertSame($wronginstancemessage, $nonexistentmessage);
     }
+
+    /**
+     * In separate groups, a holder of mod/confcheckin:downloadbadges without
+     * moodle/site:accessallgroups can download the PDFs of their own group's holders
+     * only (preflight 7h, 2026-12-05: badge.php ignored the group mode).
+     */
+    public function test_require_ticket_download_separate_groups(): void {
+        $this->resetAfterTest();
+
+        [$cm, $context, $teacher, $ticketa, $ticketb] = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin')
+            ->create_separate_groups_fixture('mod/confcheckin:downloadbadges');
+        $this->assertFalse(has_capability('moodle/site:accessallgroups', $context, $teacher));
+        $this->setUser($teacher);
+
+        instance_helper::require_ticket_download($cm, $context, $ticketa, 'ticket', (int) $teacher->id);
+
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('error:invalidticket', 'confcheckin'));
+        instance_helper::require_ticket_download($cm, $context, $ticketb, 'ticket', (int) $teacher->id);
+    }
+
+    /**
+     * can_access_holder(), the rule the check-in report's toggle, the QR scanner and both
+     * badge downloads share: everyone outside separate groups, and in separate groups
+     * holders sharing one of the viewer's groups, or anyone for a viewer with
+     * moodle/site:accessallgroups (preflight 5a, 2026-12-05).
+     */
+    public function test_can_access_holder(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        [$cm, $context, $teacher, $ticketa, $ticketb] = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin')
+            ->create_separate_groups_fixture('mod/confcheckin:scancheckin');
+        $this->assertFalse(has_capability('moodle/site:accessallgroups', $context, $teacher));
+
+        $this->assertTrue(instance_helper::can_access_holder($cm, $context, (int) $ticketa->userid, (int) $teacher->id));
+        $this->assertFalse(instance_helper::can_access_holder($cm, $context, (int) $ticketb->userid, (int) $teacher->id));
+
+        $editor = $this->getDataGenerator()->create_and_enrol($cm->get_course(), 'editingteacher');
+        $this->assertTrue(instance_helper::can_access_holder($cm, $context, (int) $ticketb->userid, (int) $editor->id));
+
+        $DB->set_field('course_modules', 'groupmode', VISIBLEGROUPS, ['id' => $cm->id]);
+        rebuild_course_cache((int) $cm->course, true);
+        $cm = get_fast_modinfo((int) $cm->course)->get_cm((int) $cm->id);
+        $this->assertTrue(instance_helper::can_access_holder($cm, $context, (int) $ticketb->userid, (int) $teacher->id));
+    }
 }

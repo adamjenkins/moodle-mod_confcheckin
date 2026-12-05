@@ -40,6 +40,13 @@ namespace mod_confcheckin\local;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class placeholder {
+    /**
+     * @var string What a placeholder delimiter setting accepts: one to six characters, no
+     * spaces. Used as the settings' paramtype (a regex) instead of PARAM_RAW (preflight 6c,
+     * 2026-12-05); a delimiter is preg_quote()d before use and s()-escaped where printed.
+     */
+    public const DELIMITER_PATTERN = '/(*UTF)^\S{1,6}$/';
+
     /** @var string Fallback opening delimiter, used only if the admin setting is unset/blank. */
     private const DEFAULT_DELIMITER_START = '[[';
 

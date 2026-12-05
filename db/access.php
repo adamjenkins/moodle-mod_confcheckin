@@ -62,11 +62,11 @@ $capabilities = [
         ],
     ],
 
-    // Use the QR scanner to record a check-in. A write action, but not config/XSS/personal
-    // risk in itself -- matches mod_confprogram:favourite's and
-    // mod_confscheduler:favourite's no-riskbitmask write-capability pattern for a plain
-    // "perform an action" capability.
+    // Use the QR scanner to record a check-in. Flagged RISK_PERSONAL (preflight 7j,
+    // 2026-12-05): a scanner sees each holder's full name and changes their check-in state,
+    // here and on the check-in report.
     'mod/confcheckin:scancheckin' => [
+        'riskbitmask'  => RISK_PERSONAL,
         'captype'      => 'write',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes'   => [

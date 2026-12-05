@@ -69,7 +69,7 @@ class record_checkin extends external_api {
 
         $confcheckin = $DB->get_record('confcheckin', ['id' => $cm->instance], '*', MUST_EXIST);
 
-        return checkin_service::record_checkin((int) $confcheckin->id, $params['qrtoken'], (int) $USER->id);
+        return checkin_service::record_checkin((int) $confcheckin->id, $params['qrtoken'], (int) $USER->id, $cm);
     }
 
     /**

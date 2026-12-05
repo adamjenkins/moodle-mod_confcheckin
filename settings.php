@@ -45,7 +45,7 @@ if ($ADMIN->fulltree) {
         get_string('delimiterstart', 'confcheckin'),
         get_string('delimiterstart_desc', 'confcheckin'),
         '[[',
-        PARAM_RAW,
+        \mod_confcheckin\local\placeholder::DELIMITER_PATTERN,
         6
     ));
 
@@ -54,7 +54,18 @@ if ($ADMIN->fulltree) {
         get_string('delimiterend', 'confcheckin'),
         get_string('delimiterend_desc', 'confcheckin'),
         ']]',
-        PARAM_RAW,
+        \mod_confcheckin\local\placeholder::DELIMITER_PATTERN,
         6
+    ));
+
+    // Hosts template images may be fetched from, besides this site (preflight 7g,
+    // 2026-12-05): a template author must not be able to make the server request any
+    // address it can reach. Empty by default.
+    $settings->add(new admin_setting_configtextarea(
+        'mod_confcheckin/imagehosts',
+        get_string('imagehosts', 'confcheckin'),
+        get_string('imagehosts_desc', 'confcheckin'),
+        '',
+        PARAM_TEXT
     ));
 }

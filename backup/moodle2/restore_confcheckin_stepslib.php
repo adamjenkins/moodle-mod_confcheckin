@@ -116,10 +116,19 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
             $data->maxperuser = null;
         }
 
+        // Name and marker text are cleaned as the ticket type form cleans them (PARAM_TEXT),
+        // so a backup cannot bring in markup the form never accepts (preflight 3a, 2026-12-05).
+        $data->name = clean_param((string) ($data->name ?? ''), PARAM_TEXT);
+
         // A backup made before markers existed has no markertext; keep it to the column size.
-        $data->markertext = isset($data->markertext) && trim((string) $data->markertext) !== ''
-            ? \core_text::substr(trim((string) $data->markertext), 0, \mod_confcheckin\local\marker::MAXTEXTLENGTH)
+        $markertext = isset($data->markertext) ? trim(clean_param((string) $data->markertext, PARAM_TEXT)) : '';
+        $data->markertext = $markertext !== ''
+            ? \core_text::substr($markertext, 0, \mod_confcheckin\local\marker::MAXTEXTLENGTH)
             : null;
+
+        // A backup made before showavailability existed has none: show the window, the
+        // column default and what those ticket types did (preflight 4d, 2026-12-05).
+        $data->showavailability = isset($data->showavailability) && (int) $data->showavailability === 0 ? 0 : 1;
 
         self::sanitise_restored_tickettype($data);
 
@@ -181,6 +190,14 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
 
         $data = (object) $data;
         $data->confcheckin = $this->get_new_parentid('confcheckin');
+
+        // The template editor is trusted (managetemplates carries RISK_XSS); a backup file
+        // is not, so its HTML is cleaned like any other untrusted HTML (preflight 3a,
+        // 2026-12-05). The default templates come through unchanged.
+        $data->content = clean_text((string) ($data->content ?? ''), FORMAT_HTML);
+        if (isset($data->presentationinfoformat)) {
+            $data->presentationinfoformat = clean_text((string) $data->presentationinfoformat, FORMAT_HTML);
+        }
 
         $DB->insert_record('confcheckin_template', $data);
     }

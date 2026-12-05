@@ -199,8 +199,9 @@ class pdf_generator {
     /**
      * Rewrites every <img> in rendered template HTML so TCPDF only ever sees inline
      * image data: a data:image/(png|jpeg|gif);base64 source (the [[qrcode]] image,
-     * or one an organiser pasted) is kept; an http(s) source is fetched through
-     * Moodle's \curl, which applies curlsecurityblockedhosts/curlsecurityallowedport,
+     * or one an organiser pasted) is kept; an http(s) source on an allowed host (this
+     * site, or one listed in the imagehosts setting: is_allowed_image_host()) is fetched
+     * through Moodle's \curl, which applies curlsecurityblockedhosts/curlsecurityallowedport,
      * and inlined if what comes back is a PNG, JPEG or GIF; every other <img> (local
      * paths, file://, SVG data, TCPDF's '@' streams, a blocked or failed fetch) is
      * dropped. Left to itself TCPDF fetches template image URLs with its own raw
@@ -227,7 +228,7 @@ class pdf_generator {
             if (preg_match('~^data:image/(png|jpe?g|gif);base64,[A-Za-z0-9+/=\s]*$~i', $src)) {
                 return $tag;
             }
-            if (!preg_match('~^https?://~i', $src)) {
+            if (!preg_match('~^https?://~i', $src) || !self::is_allowed_image_host($src)) {
                 return '';
             }
             $datauri = self::fetch_remote_image($src);
@@ -237,6 +238,31 @@ class pdf_generator {
 
             return str_replace($srcs[0][0], 'src="' . $datauri . '"', $tag);
         }, $html);
+    }
+
+    /**
+     * Whether a template image URL is on a host the server may fetch from: this site's
+     * own, or one an administrator listed in the mod_confcheckin | imagehosts setting
+     * (one host per line, exact names, case ignored). Without this a template author
+     * could make the server request any address it can reach (preflight 7g, 2026-12-05).
+     *
+     * @param string $url An http(s) URL
+     * @return bool
+     */
+    private static function is_allowed_image_host(string $url): bool {
+        global $CFG;
+
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        if ($host === '') {
+            return false;
+        }
+        $allowed = [strtolower((string) parse_url($CFG->wwwroot, PHP_URL_HOST))];
+        foreach (preg_split('/[\s,]+/', (string) get_config('mod_confcheckin', 'imagehosts')) as $listed) {
+            if (trim($listed) !== '') {
+                $allowed[] = strtolower(trim($listed));
+            }
+        }
+        return in_array($host, $allowed, true);
     }
 
     /**

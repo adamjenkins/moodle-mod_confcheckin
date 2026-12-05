@@ -98,7 +98,7 @@ if (has_capability('mod/confcheckin:managetemplates', $context)) {
 if (has_capability('mod/confcheckin:downloadbadges', $context)) {
     foreach (['badge', 'ticket', 'receipt', 'certificate'] as $type) {
         $links[] = html_writer::link(
-            new moodle_url('/mod/confcheckin/badges.php', ['id' => $cm->id, 'type' => $type]),
+            new moodle_url('/mod/confcheckin/badges.php', ['id' => $cm->id, 'type' => $type, 'sesskey' => sesskey()]),
             get_string('downloadall', 'confcheckin', get_string($type, 'confcheckin'))
         );
     }

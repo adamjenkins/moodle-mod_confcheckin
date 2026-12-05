@@ -65,6 +65,15 @@ class marker {
      */
     public const SHRINK_HEIGHT_PX = 200;
 
+    /**
+     * @var int The most pixels "Shrink this image" decodes (40 megapixels, 8000 x 5000). GD holds
+     * the whole image in memory at about 4 bytes a pixel, so a small but huge-dimensioned
+     * file would end the request with a fatal out-of-memory error; above this the shrink
+     * is refused with a message instead (preflight 7i, 2026-12-05). A safety limit only:
+     * such an image can still be uploaded and used.
+     */
+    public const MAX_SHRINK_PIXELS = 40000000;
+
     /** @var string[] Image MIME types a marker may have. */
     public const IMAGE_MIMETYPES = ['image/png', 'image/jpeg', 'image/gif'];
 
@@ -133,7 +142,7 @@ class marker {
      *
      * @param \context $context The activity's module context
      * @param \stdClass $tickettype The confcheckin_tickettype record
-     * @return \stdClass status ('shrunk', 'notsmaller', 'notlarge', 'unreadable', 'noimage'),
+     * @return \stdClass status ('shrunk', 'notsmaller', 'notlarge', 'toobig', 'unreadable', 'noimage'),
      *     oldsize, newsize, width, height (the new size and dimensions when shrunk, else the old)
      */
     public static function shrink_image(\context $context, \stdClass $tickettype): \stdClass {
@@ -155,6 +164,11 @@ class marker {
         }
         if (!self::is_image_too_large($file)) {
             $result->status = 'notlarge';
+            return $result;
+        }
+
+        if ($info && $result->width * $result->height > self::MAX_SHRINK_PIXELS) {
+            $result->status = 'toobig';
             return $result;
         }
 
@@ -208,6 +222,8 @@ class marker {
         if ($width < 1 || $height < 1 || !function_exists('imagecreatefromstring')) {
             return null;
         }
+        // Up to MAX_SHRINK_PIXELS at 4 bytes a pixel, plus the copy being written.
+        raise_memory_limit(MEMORY_EXTRA);
         $source = @imagecreatefromstring($content);
         if (!$source) {
             return null;
@@ -304,6 +320,30 @@ class marker {
         }
 
         return null;
+    }
+
+    /**
+     * The URL of a marker image's preview on the ticket type page, served by
+     * confcheckin_pluginfile(), with a revision so a changed image is never shown stale.
+     *
+     * @param \context $context The activity's module context
+     * @param \stored_file $file The marker image, from get_image_file()
+     * @return \moodle_url
+     */
+    public static function preview_url(\context $context, \stored_file $file): \moodle_url {
+        $url = \moodle_url::make_pluginfile_url(
+            $context->id,
+            'mod_confcheckin',
+            self::FILEAREA,
+            (int) $file->get_itemid(),
+            $file->get_filepath(),
+            $file->get_filename()
+        );
+        // The file is served with a one-day browser cache under the same name after
+        // "Shrink this image" or a re-upload, so the URL names the content: a changed image
+        // is a new URL. pluginfile.php ignores the parameter.
+        $url->param('rev', substr($file->get_contenthash(), 0, 12));
+        return $url;
     }
 
     /**

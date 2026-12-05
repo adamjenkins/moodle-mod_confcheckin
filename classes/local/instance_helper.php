@@ -106,6 +106,98 @@ class instance_helper {
     }
 
     /**
+     * Whether a viewer may see and act on one ticket holder (preflight 1c/7h, 2026-12-05).
+     * In separate groups, a viewer without moodle/site:accessallgroups reaches only the
+     * holders who share one of their groups in the activity, as in core reports; in any
+     * other group mode, and for a viewer with accessallgroups, every holder. The check-in
+     * report's toggle, the QR scanner and both badge downloads all use this rule.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \context_module $context The activity's context
+     * @param int $holderid The ticket holder
+     * @param int $viewerid The user acting
+     * @return bool
+     */
+    public static function can_access_holder($cm, \context_module $context, int $holderid, int $viewerid): bool {
+        $groupids = self::restricted_group_ids($cm, $context, $viewerid);
+        if ($groupids === null) {
+            return true;
+        }
+        foreach ($groupids as $groupid) {
+            if (groups_is_member($groupid, $holderid)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The groups a viewer is limited to in an activity, or null if they are not limited:
+     * see can_access_holder().
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \context_module $context The activity's context
+     * @param int $viewerid The user acting
+     * @return int[]|null Group ids (possibly none), or null for no limit
+     */
+    public static function restricted_group_ids($cm, \context_module $context, int $viewerid): ?array {
+        if (
+            groups_get_activity_groupmode($cm) != SEPARATEGROUPS
+                || has_capability('moodle/site:accessallgroups', $context, $viewerid)
+        ) {
+            return null;
+        }
+        return array_map('intval', array_keys(groups_get_activity_allowed_groups($cm, $viewerid)));
+    }
+
+    /**
+     * The access check for one ticket's PDF (badge.php). The ticket's holder may download
+     * their own badge, ticket and receipt; a certificate also needs
+     * mod/confcheckin:viewowncertificate. Anyone else needs
+     * mod/confcheckin:downloadbadges and, in separate groups, a holder they can reach
+     * (can_access_holder()). A certificate needs a recorded check-in, and a receipt a
+     * purchased ticket, whoever asks.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \context_module $context The activity's context
+     * @param \stdClass $ticket The confcheckin_ticket record, already scoped to this activity
+     * @param string $type badge, ticket, receipt or certificate
+     * @param int $viewerid The user downloading
+     * @return void
+     * @throws \required_capability_exception|\moodle_exception when the download is refused
+     */
+    public static function require_ticket_download(
+        $cm,
+        \context_module $context,
+        \stdClass $ticket,
+        string $type,
+        int $viewerid
+    ): void {
+        $isowner = (int) $ticket->userid === $viewerid;
+        if ($type === 'certificate') {
+            if ($isowner) {
+                require_capability('mod/confcheckin:viewowncertificate', $context, $viewerid);
+            } else {
+                require_capability('mod/confcheckin:downloadbadges', $context, $viewerid);
+            }
+            if (!checkin_service::has_checked_in((int) $ticket->id)) {
+                throw new \moodle_exception('error:certificatenotready', 'confcheckin');
+            }
+        } else if (!$isowner) {
+            require_capability('mod/confcheckin:downloadbadges', $context, $viewerid);
+        }
+        // Someone else's PDF only for a holder in the viewer's groups (preflight 7h): the
+        // same error as a ticket of another activity, so it reveals nothing.
+        if (!$isowner && !self::can_access_holder($cm, $context, (int) $ticket->userid, $viewerid)) {
+            throw new \moodle_exception('error:invalidticket', 'confcheckin');
+        }
+
+        if ($type === 'receipt' && $ticket->origin !== 'purchase') {
+            throw new \moodle_exception('error:noreceiptforfree', 'confcheckin');
+        }
+    }
+
+    /**
      * Common course/cm/context/capability/instance lookup shared by the require_*()
      * helpers above.
      *

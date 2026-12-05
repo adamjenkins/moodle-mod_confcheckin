@@ -95,7 +95,8 @@ if ($toggleticketid) {
     // -- see this file's own docblock/RELATIONS.md for why every id-taking entry
     // point in this project does this.
     $ticket = $DB->get_record('confcheckin_ticket', ['id' => $toggleticketid, 'confcheckin' => $confcheckin->id]);
-    if (!$ticket || ($grouprestricted && (!$currentgroup || !groups_is_member($currentgroup, (int) $ticket->userid)))) {
+    // The group rule the scanner and the badge downloads share (instance_helper::can_access_holder()).
+    if (!$ticket || !instance_helper::can_access_holder($cm, $context, (int) $ticket->userid, (int) $USER->id)) {
         throw new \moodle_exception('error:invalidticket', 'confcheckin');
     }
 

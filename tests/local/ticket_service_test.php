@@ -1097,4 +1097,28 @@ final class ticket_service_test extends advanced_testcase {
         ticket_service::require_can_start_purchase($confcheckinid, $tickettype, (int) $user->id);
         $this->assertTrue(ticket_service::has_capacity_for_display($tickettype));
     }
+
+    /**
+     * In separate groups, the bulk download of a holder of mod/confcheckin:downloadbadges
+     * without moodle/site:accessallgroups holds their own group's tickets only
+     * (preflight 7h, 2026-12-05: badges.php put every holder in the ZIP).
+     */
+    public function test_get_download_tickets_separate_groups(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        [$cm, $context, $teacher, $ticketa, $ticketb] = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin')
+            ->create_separate_groups_fixture('mod/confcheckin:downloadbadges');
+        $this->assertFalse(has_capability('moodle/site:accessallgroups', $context, $teacher));
+        $confcheckin = $DB->get_record('confcheckin', ['id' => $cm->instance], '*', MUST_EXIST);
+
+        foreach (['badge', 'ticket'] as $type) {
+            $tickets = ticket_service::get_download_tickets($confcheckin, $type, $cm, (int) $teacher->id);
+            $this->assertSame([(int) $ticketa->id], array_map('intval', array_keys($tickets)), $type);
+        }
+
+        $editor = $this->getDataGenerator()->create_and_enrol($cm->get_course(), 'editingteacher');
+        $tickets = ticket_service::get_download_tickets($confcheckin, 'ticket', $cm, (int) $editor->id);
+        $this->assertCount(2, $tickets);
+    }
 }

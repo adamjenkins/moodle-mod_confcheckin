@@ -486,4 +486,68 @@ final class marker_test extends advanced_testcase {
         $this->assertStringContainsString('not kept', $question);
         $this->assertStringNotContainsString('[[', $question . $html);
     }
+
+    /**
+     * A PNG whose header claims more pixels than MAX_SHRINK_PIXELS: a small file (here
+     * padded past the 100 KB warning with a text chunk) that GD would need gigabytes to
+     * decode. The pixel data is not valid; the header alone decides.
+     *
+     * @param int $width Claimed width in px
+     * @param int $height Claimed height in px
+     * @return string PNG bytes
+     */
+    private function huge_png_header(int $width, int $height): string {
+        $chunk = static function (string $type, string $data): string {
+            return pack('N', strlen($data)) . $type . $data . pack('N', crc32($type . $data));
+        };
+        return "\x89PNG\r\n\x1a\n"
+            . $chunk('IHDR', pack('NNCCCCC', $width, $height, 8, 6, 0, 0, 0))
+            . $chunk('tEXt', "Comment\0" . str_repeat('x', 110 * 1024))
+            . $chunk('IDAT', gzcompress(''))
+            . $chunk('IEND', '');
+    }
+
+    /**
+     * Shrinking refuses an image whose pixel count would exhaust memory when decoded,
+     * leaving it as it is, instead of a fatal out-of-memory error (preflight 7i,
+     * 2026-12-05: imagecreatefromstring() was called on any size).
+     */
+    public function test_shrink_image_refuses_huge_pixel_count(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        [, $context, , $banquet] = $this->create_conference();
+        $content = $this->huge_png_header(8000, 8000);
+        $this->store_marker($context, (int) $banquet->id, 'banquet.png', $content);
+        $before = marker::get_image_file($context, (int) $banquet->id)->get_contenthash();
+
+        $result = marker::shrink_image($context, $DB->get_record('confcheckin_tickettype', ['id' => $banquet->id]));
+
+        $this->assertSame('toobig', $result->status);
+        $this->assertSame([8000, 8000], [$result->width, $result->height]);
+        $this->assertSame($before, marker::get_image_file($context, (int) $banquet->id)->get_contenthash());
+    }
+
+    /**
+     * The preview URL on the ticket type page changes when the image does, so a browser
+     * never keeps showing the old image from its cache after "Shrink this image"
+     * (preflight note, 2026-12-05: the URL stayed the same under a one-day cache).
+     */
+    public function test_preview_url_changes_when_the_image_does(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        [, $context, , $banquet] = $this->create_conference();
+        $this->store_marker($context, (int) $banquet->id, 'banquet.png', $this->noise_image('png', 400, 300));
+        $before = marker::preview_url($context, marker::get_image_file($context, (int) $banquet->id))->out(false);
+
+        $result = marker::shrink_image($context, $DB->get_record('confcheckin_tickettype', ['id' => $banquet->id]));
+        $this->assertSame('shrunk', $result->status);
+
+        $after = marker::preview_url($context, marker::get_image_file($context, (int) $banquet->id))->out(false);
+        $this->assertNotSame($before, $after);
+        $this->assertStringContainsString('/mod_confcheckin/marker/' . $banquet->id . '/', $after);
+    }
 }

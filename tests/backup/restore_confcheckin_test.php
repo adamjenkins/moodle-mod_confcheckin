@@ -332,4 +332,84 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $this->assertSame(1, $badcounts->maxperuser);
         $this->assertSame(0, $badcounts->visible);
     }
+
+    /**
+     * A ticket type whose availability window is hidden stays hidden after backup and
+     * restore (preflight 4d, 2026-12-05: showavailability was missing from the backup,
+     * so a restore set it to the column default and showed the dates on the purchase page).
+     */
+    public function test_showavailability_is_restored(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $now = time();
+        $DB->insert_record('confcheckin_tickettype', (object) [
+            'confcheckin'      => $confcheckin->id,
+            'name'             => 'Announced later',
+            'price'            => '0.00',
+            'currency'         => 'JPY',
+            'sortorder'        => 0,
+            'visible'          => 1,
+            'soldcount'        => 0,
+            'validfrom'        => $now + WEEKSECS,
+            'showavailability' => 0,
+            'timecreated'      => $now,
+            'timemodified'     => $now,
+        ]);
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $newconfcheckin = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
+        $newtickettype = $DB->get_record('confcheckin_tickettype', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
+        $this->assertSame(0, (int) $newtickettype->showavailability);
+    }
+
+    /**
+     * Restore cleans text the forms would have cleaned (preflight 3a, 2026-12-05): a ticket
+     * type's name and marker text as PARAM_TEXT, a template's HTML and presentation info
+     * format through clean_text(), so markup the forms never accept cannot arrive by backup.
+     */
+    public function test_restore_cleans_text_fields(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $now = time();
+        $name = 'Gala<script>alert(1)</script> <b>dinner</b>';
+        $markertext = '<i onclick="x()">VIP</i>';
+        $DB->insert_record('confcheckin_tickettype', (object) [
+            'confcheckin'  => $confcheckin->id,
+            'name'         => $name,
+            'price'        => '0.00',
+            'currency'     => 'JPY',
+            'sortorder'    => 0,
+            'visible'      => 1,
+            'soldcount'    => 0,
+            'markertext'   => $markertext,
+            'timecreated'  => $now,
+            'timemodified' => $now,
+        ]);
+        $DB->insert_record('confcheckin_template', (object) [
+            'confcheckin'            => $confcheckin->id,
+            'templatetype'           => 'badge',
+            'content'                => '<p>[[fullname]]</p><script>alert(1)</script><img src="x" onerror="alert(1)">',
+            'contentformat'          => FORMAT_HTML,
+            'presentationinfoformat' => '<strong>{title}</strong><script>alert(2)</script>',
+            'timecreated'            => $now,
+            'timemodified'           => $now,
+        ]);
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $newconfcheckin = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
+        $newtickettype = $DB->get_record('confcheckin_tickettype', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
+        $this->assertSame(clean_param($name, PARAM_TEXT), $newtickettype->name);
+        $this->assertStringNotContainsString('<script', $newtickettype->name);
+        $this->assertSame('VIP', $newtickettype->markertext);
+
+        $newtemplate = $DB->get_record('confcheckin_template', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
+        $this->assertStringContainsString('<p>[[fullname]]</p>', $newtemplate->content);
+        $this->assertStringNotContainsString('<script', $newtemplate->content);
+        $this->assertStringNotContainsString('onerror', $newtemplate->content);
+        $this->assertSame('<strong>{title}</strong>', $newtemplate->presentationinfoformat);
+    }
 }

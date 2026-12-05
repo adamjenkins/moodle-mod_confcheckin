@@ -425,14 +425,7 @@ function confcheckin_marker_cell(context_module $context, stdClass $tickettype):
     $parts = [];
     $file = marker::get_image_file($context, (int) $tickettype->id);
     if ($file) {
-        $url = moodle_url::make_pluginfile_url(
-            $context->id,
-            'mod_confcheckin',
-            marker::FILEAREA,
-            (int) $tickettype->id,
-            $file->get_filepath(),
-            $file->get_filename()
-        );
+        $url = marker::preview_url($context, $file);
         $parts[] = html_writer::empty_tag('img', [
             'src'   => $url->out(false),
             'alt'   => get_string('markerimage', 'confcheckin'),

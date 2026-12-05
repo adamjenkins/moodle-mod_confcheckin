@@ -63,6 +63,9 @@ class template_form extends \moodleform {
             null,
             $editoroptions
         );
+        // PARAM_RAW on purpose: template HTML from the editor, whose author holds
+        // managetemplates (RISK_XSS). It is rendered only into PDFs by TCPDF, never into a
+        // page, with every placeholder value escaped (placeholder.php).
         $mform->setType('content', PARAM_RAW);
         $mform->addHelpButton('content', 'templatecontent', 'confcheckin');
 
@@ -78,7 +81,8 @@ class template_form extends \moodleform {
             get_string('presentationinfoformat', 'confcheckin'),
             ['rows' => 3, 'cols' => 60]
         );
-        $mform->setType('presentationinfoformat', PARAM_RAW);
+        // A small HTML snippet such as "<strong>{title}</strong> ({track})": cleaned HTML.
+        $mform->setType('presentationinfoformat', PARAM_CLEANHTML);
         $mform->addHelpButton('presentationinfoformat', 'presentationinfoformat', 'confcheckin');
 
         $this->add_action_buttons();

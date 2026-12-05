@@ -80,7 +80,8 @@ class promocode_form extends \moodleform {
         $mform->addRule('tickettypeid', null, 'required', null, 'client');
 
         $mform->addElement('text', 'maxuses', get_string('maxuses', 'confcheckin'), ['size' => 6]);
-        $mform->setType('maxuses', PARAM_RAW);
+        // Not PARAM_INT: blank means unlimited, which PARAM_INT would turn into 0; validation() parses it.
+        $mform->setType('maxuses', PARAM_NOTAGS);
         $mform->addHelpButton('maxuses', 'maxuses', 'confcheckin');
 
         $mform->addElement(

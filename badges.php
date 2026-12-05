@@ -33,7 +33,6 @@
 require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
-use mod_confcheckin\local\checkin_service;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\pdf_generator;
 use mod_confcheckin\local\ticket_service;
@@ -44,6 +43,10 @@ $type = optional_param('type', 'badge', PARAM_ALPHA);
 require_login();
 
 [$course, $cm, $context, $confcheckin] = instance_helper::require_downloadbadges($id);
+// Building the ZIP renders a PDF per holder (and may fetch template images), so a
+// link elsewhere must not be able to start it: the links on view.php carry the sesskey
+// (preflight 7i, 2026-12-05).
+require_sesskey();
 
 if (!in_array($type, ['badge', 'ticket', 'receipt', 'certificate'], true)) {
     throw new \moodle_exception('error:invalidtemplatetype', 'confcheckin');
@@ -51,35 +54,7 @@ if (!in_array($type, ['badge', 'ticket', 'receipt', 'certificate'], true)) {
 
 $viewurl = new moodle_url('/mod/confcheckin/view.php', ['id' => $cm->id]);
 
-$tickets = $DB->get_records('confcheckin_ticket', ['confcheckin' => $confcheckin->id], 'id ASC');
-if ($type === 'badge') {
-    // One badge per person, not per ticket (MoodleMoot 2027 spec item 4): someone
-    // holding Conference and Banquet tickets gets one badge, carrying the Banquet
-    // marker through its placeholder -- see ticket_service::get_badge_ticket().
-    $tickets = ticket_service::get_badge_tickets((int) $confcheckin->id);
-} else if ($type === 'receipt') {
-    // No receipt for free/promo tickets -- Phase 4.3 decision, see badge.php.
-    $tickets = array_filter($tickets, static fn (\stdClass $ticket): bool => $ticket->origin === 'purchase');
-} else if ($type === 'certificate') {
-    // One query for the whole set, not one has_checked_in() query per ticket
-    // (FABLE.md review, 2026-07-09) -- this bulk ZIP export loops every ticket
-    // of the instance.
-    $checkedinticketids = [];
-    if ($tickets) {
-        [$insql, $inparams] = $DB->get_in_or_equal(array_keys($tickets));
-        $checkedinticketids = $DB->get_records_select_menu(
-            'confcheckin_checkin',
-            "ticketid $insql",
-            $inparams,
-            '',
-            'ticketid, id'
-        );
-    }
-    $tickets = array_filter(
-        $tickets,
-        static fn (\stdClass $ticket): bool => isset($checkedinticketids[(int) $ticket->id])
-    );
-}
+$tickets = ticket_service::get_download_tickets($confcheckin, $type, $cm, (int) $USER->id);
 if (!$tickets) {
     redirect($viewurl, get_string('notickets', 'confcheckin'), null, \core\output\notification::NOTIFY_INFO);
 }

@@ -65,8 +65,8 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         $tickettype = new backup_nested_element('tickettype', ['id'], [
             'name', 'price', 'currency', 'capacity', 'maxperuser', 'presenteronly', 'validfrom',
             'validto', 'sortorder', 'visible', 'soldcount', 'groupid', 'enrolid',
-            'eligibilitygroupid', 'eligibilityenrolid', 'addtogroupid', 'markertext', 'timecreated',
-            'timemodified',
+            'eligibilitygroupid', 'eligibilityenrolid', 'addtogroupid', 'markertext', 'showavailability',
+            'timecreated', 'timemodified',
         ]);
 
         $promocodes = new backup_nested_element('promocodes');

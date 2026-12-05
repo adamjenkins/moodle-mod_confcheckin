@@ -81,6 +81,7 @@ if ($confirm) {
     [$stringid, $type] = match ($result->status) {
         'shrunk'     => ['markershrunk', \core\output\notification::NOTIFY_SUCCESS],
         'notsmaller' => ['markershrinknotsmaller', \core\output\notification::NOTIFY_WARNING],
+        'toobig'     => ['markershrinktoobig', \core\output\notification::NOTIFY_WARNING],
         'notlarge'   => ['markershrinknotlarge', \core\output\notification::NOTIFY_INFO],
         'noimage'    => ['markershrinknoimage', \core\output\notification::NOTIFY_INFO],
         default      => ['markershrinkunreadable', \core\output\notification::NOTIFY_ERROR],
