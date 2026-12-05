@@ -1,9 +1,37 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.7] - 2026-12-06
+
+`$plugin->version` 2026120502 -> 2026120600 (no schema change), `release` 0.1.6 -> 0.1.7.
+
+### Fixed
+
+- Preflight 4a and 7j: the table sort preferences (`flextable_mod_confcheckin-*`, one per
+  table) were not declared by the privacy provider. It now declares them, and implements
+  `user_preference_provider::export_user_preferences()`, describing each table's sort by
+  its header text and direction. New strings `privacy:metadata:preference:tablesort`,
+  `privacy:tablesort`, `privacy:tablesort:asc`, `privacy:tablesort:desc`,
+  `privacy:tablesort:none`.
+- Preflight 4c: uninstalling the plugin left those preferences behind; core's
+  `uninstall_plugin()` does not delete a plugin's user preferences. New `db/uninstall.php`.
+- `array_table::TABLES`, `preference_names()`, `create()` and `get_column_headers()`: one
+  list of the plugin's tables, which the provider and the uninstall hook share.
 
 ### Changed
 
+- Plugin names in sentence case (owner, 2026-12-06: "let's change the plugin names to sentence
+  case"; preflight C12): `modulename` "Conference check-in", `modulenameplural` "Conference
+  check-ins", `pluginname` "Conference check-in", `pluginadministration` "Conference check-in
+  administration". The sibling activities are named "Conference program", "Conference
+  submissions" and "Conference scheduler" in this plugin's strings, README, `.camp/listing.yml`,
+  `composer.json`, comments and `tests/behat/view.feature`'s title.
+- Bootstrap 5 classes (owner, 2026-12-06: "let's change those styles to Bootstrap 5"):
+  `tickettypes.php`'s visible switch `custom-control custom-switch` / `custom-control-input` /
+  `custom-control-label` -> `form-check form-switch` / `form-check-input` / `form-check-label`,
+  `sr-only` -> `visually-hidden`; `purchase.php`'s promo code form `form-inline` -> `d-flex
+  flex-wrap align-items-center gap-2`, `sr-only` -> `visually-hidden`, `mr-2` -> `w-auto` (the
+  gap replaces the margin), `font-weight-bold` -> `fw-bold`. No test checks a class name; the
+  switch is shown in a screenshot.
 - Every table is sortable by clicking its column headers, ascending and descending, with core's
   `flexible_table` (owner, 2026-12-05: "If I don't ask and it's got a table, make the table
   sortable"). The sort is kept as the user's preference (`flextable_<uniqueid>`), and core's
@@ -28,6 +56,8 @@
 
 ### Tests
 
+- `tests/privacy/provider_test.php::test_table_sort_preferences_are_declared_and_exported`
+  and `tests/uninstall_test.php` (the two fixes above; each failed against the unfixed code).
 - `tests/table/tables_test.php`: a sort test per table, the preference kept across visits,
   and ticket type `sortorder` left unchanged by a header sort.
 - `tests/behat/report.feature`: sorting the check-in report by ticket type, both ways, and the

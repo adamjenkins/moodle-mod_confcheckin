@@ -1,25 +1,23 @@
 # Changes
 
-## v0.1.6
+## v0.1.7
 
-Security and robustness fixes from a pre-submission review. No new features and no database
-change.
+Every table is sortable, and the activity's name is in sentence case. No database change.
 
-- In separate groups, a staff member without "Access all groups" can now scan in, download
-  badges for and toggle check-in for only the ticket holders in their own groups. Before, the
-  QR scanner and the badge downloads reached every holder in the activity.
-- Images in badge, ticket, receipt and certificate templates are loaded only from this site or
-  from the hosts listed in the new *Template image hosts* setting (empty by default). Before, the
-  server fetched an image from any address a template named.
-- Backups now keep a ticket type's "show the availability dates" choice. Before, a restore or
-  course copy showed dates the organiser had chosen to hide.
-- Restoring a backup cleans ticket type names, marker text and template HTML the same way the
-  forms do.
-- "Shrink this image" refuses, with a message, an image with more than 40 megapixels instead of
-  running out of memory.
-- After shrinking or replacing a marker image, the ticket type list shows the new image at once
-  instead of the browser's cached copy.
-- The "Download all" links can no longer be started from a link on another site.
-- The scan check-in capability is marked as touching personal data on the role pages.
+- Click any column header to sort a table by that column; click it again for the other
+  direction. This works on the check-in report, ticket types, promo codes, orphaned tickets,
+  "My tickets" on the purchase page, and the list of activities. Each user's choice is kept
+  for their next visit, and "Reset table preferences" returns to the page's usual order.
+- The ticket types keep their own order (their "Sort order" setting) until a header is
+  clicked, and sorting never changes that setting.
+- Columns of buttons, links and images (check in, edit, delete, revoke, downloads, the badge
+  marker) are not sortable.
+- The check-in report's sort now survives a reload and a check-in or remove-check-in.
+- The privacy export lists each user's table sorting, and uninstalling the plugin removes it.
+- The activity is now called "Conference check-in" (plural "Conference check-ins"), in
+  sentence case like Moodle's own activity names. The other Conference Tools activities are
+  named the same way: Conference submissions, Conference program, Conference scheduler.
+- The ticket type "Visible" switch and the purchase page's promo code box use Bootstrap 5
+  classes; the old Bootstrap 4 class names are gone.
 
 See `changelog.md` for the full development history.
