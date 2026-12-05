@@ -90,4 +90,58 @@ class mod_confcheckin_generator extends testing_module_generator {
 
         return [$cm, $context, $teacher, $tickets[0], $tickets[1]];
     }
+
+    /**
+     * Creates a ticket type (Behat: "the following "mod_confcheckin > ticket types" exist").
+     *
+     * @param array|\stdClass $record At least confcheckin (instance id) and name
+     * @return \stdClass The ticket type record
+     */
+    public function create_tickettype($record): \stdClass {
+        global $DB;
+
+        $record = (object) array_merge([
+            'price'         => '0.00',
+            'currency'      => 'JPY',
+            'capacity'      => null,
+            'maxperuser'    => null,
+            'presenteronly' => 0,
+            'sortorder'     => 0,
+            'visible'       => 1,
+            'soldcount'     => 0,
+            'timecreated'   => time(),
+            'timemodified'  => time(),
+        ], (array) $record);
+        $record->id = (int) $DB->insert_record('confcheckin_tickettype', $record);
+        return $record;
+    }
+
+    /**
+     * Creates a free ticket of a type for a user, checked in when checkedin is set
+     * (Behat: "the following "mod_confcheckin > tickets" exist").
+     *
+     * @param array|\stdClass $record tickettypeid, userid and optionally checkedin (0/1)
+     * @return \stdClass The ticket record
+     */
+    public function create_ticket($record): \stdClass {
+        global $DB;
+
+        $record = (array) $record;
+        $tickettype = $DB->get_record('confcheckin_tickettype', ['id' => $record['tickettypeid']], '*', MUST_EXIST);
+        $ticket = (object) [
+            'confcheckin'  => $tickettype->confcheckin,
+            'tickettypeid' => $tickettype->id,
+            'userid'       => (int) $record['userid'],
+            'origin'       => 'free',
+            'promocodeid'  => null,
+            'qrtoken'      => \mod_confcheckin\local\ticket_service::generate_qrtoken(),
+            'timecreated'  => time(),
+            'timemodified' => time(),
+        ];
+        $ticket->id = (int) $DB->insert_record('confcheckin_ticket', $ticket);
+        if (!empty($record['checkedin'])) {
+            \mod_confcheckin\local\checkin_service::set_checkin((int) $ticket->id, true, (int) $ticket->userid);
+        }
+        return $ticket;
+    }
 }

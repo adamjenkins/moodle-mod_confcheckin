@@ -50,28 +50,20 @@ if (!$instances) {
     exit;
 }
 
-$table = new html_table();
-$table->head = [
-    get_string('name'),
-];
-$table->attributes['class'] = 'generaltable mod_index';
+// Sortable by name (owner, 2026-12-05); unsorted it keeps the course order.
+$table = new \mod_confcheckin\table\index_table(new moodle_url('/mod/confcheckin/index.php', ['id' => $course->id]));
+$table->setup();
 
 foreach ($instances as $cm) {
     if (!$cm->uservisible) {
         continue;
     }
-
-    $confcheckin = $DB->get_record('confcheckin', ['id' => $cm->instance], '*', MUST_EXIST);
-    $link = html_writer::link(
-        new moodle_url('/mod/confcheckin/view.php', ['id' => $cm->id]),
-        format_string($confcheckin->name)
+    $table->add_instance(
+        format_string($cm->name, true, ['context' => $cm->context]),
+        new moodle_url('/mod/confcheckin/view.php', ['id' => $cm->id])
     );
-
-    $table->data[] = [
-        $link,
-    ];
 }
 
-echo html_writer::table($table);
+$table->print_table();
 
 echo $OUTPUT->footer();

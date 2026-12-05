@@ -28,13 +28,11 @@
  * place, alongside who's already checked in and when.
  *
  * Two enhancements added the same day, both user-requested:
- * - Sortable columns: purely client-side (amd/src/report_table.js re-orders
- *   the already-rendered rows by each cell's data-sort-value on header click),
- *   not Moodle's table_sql/flexible_table API -- this report's data comes from
- *   combining get_enrolled_users() with a separate ticket/check-in query in
- *   PHP, not one flat SQL result set a table_sql subclass could sort/paginate
- *   at the DB level, and course-enrolment-sized lists don't need server-side
- *   pagination in the first place.
+ * - Sortable columns. First client-side (amd/src/report_table.js); since 2026-12-05
+ *   (owner: every table sortable, the sort kept the core way) a core flexible_table
+ *   sorted in PHP, classes/table/report_table.php: the rows combine
+ *   get_enrolled_users() with a separate ticket/check-in query, not one SQL result a
+ *   table_sql could order, and course-sized lists need no paging.
  * - A manual check-in/remove-check-in toggle, gated separately on
  *   mod/confcheckin:scancheckin (the same capability the QR scanner itself
  *   requires -- viewing the report and recording a check-in are different
@@ -62,6 +60,7 @@ require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\local\checkin_service;
 use mod_confcheckin\local\instance_helper;
+use mod_confcheckin\table\report_table;
 
 $id = required_param('id', PARAM_INT);
 $toggleticketid = optional_param('togglecheckin', 0, PARAM_INT);
@@ -143,123 +142,40 @@ if (!$enrolledusers) {
     exit;
 }
 
-$PAGE->requires->js_call_amd('mod_confcheckin/report_table', 'init');
-
-// Column key => header label. Keys become both the header's data-column (so
-// amd/src/report_table.js knows which <td> data-column to read per row when
-// re-ordering) and are reused per row below when building each cell.
-$columns = [
-    'fullname'    => get_string('fullname'),
-    'tickettype'  => get_string('tickettypename', 'confcheckin'),
-    'checkedin'   => get_string('checkedin', 'confcheckin'),
-    'checkintime' => get_string('checkintime', 'confcheckin'),
-];
-
-$table = new html_table();
-$head = [];
-foreach ($columns as $key => $label) {
-    $sortbutton = html_writer::tag('button', $label . ' '
-        . html_writer::tag('span', '', ['class' => 'mod_confcheckin-report-sortarrow', 'aria-hidden' => 'true']), [
-        'type'  => 'button',
-        'class' => 'mod_confcheckin-report-sortbutton',
-    ]);
-    $headercell = new html_table_cell($sortbutton);
-    $headercell->attributes['data-column'] = $key;
-    $headercell->attributes['aria-sort'] = 'none';
-    $head[] = $headercell;
-}
-if ($cantogglecheckin) {
-    $head[] = '';
-}
-$table->head = $head;
-$table->attributes['class'] = 'generaltable mod_confcheckin-report-table';
+// Sortable by every data column, server-side and kept as the user's preference
+// (owner, 2026-12-05): see classes/table/report_table.php.
+$table = new report_table($pageurl, (int) $course->id, $cantogglecheckin);
+$table->setup();
 
 foreach ($enrolledusers as $user) {
     $tickets = $ticketsbyuser[(int) $user->id] ?? [];
 
-    $profileurl = new moodle_url('/user/view.php', ['id' => $user->id, 'course' => $course->id]);
-    // Escaped for defence in depth: names are PARAM_NOTAGS on input, but nothing
-    // here should rely on that (security audit 2026-10-28, F7).
-    $namecell = new html_table_cell(html_writer::link($profileurl, s(fullname($user))));
-    $namecell->attributes['data-column'] = 'fullname';
-    $namecell->attributes['data-sort-value'] = fullname($user);
+    $togglehtml = '';
+    if ($cantogglecheckin && $tickets) {
+        // Earliest-issued ticket first (get_tickets_by_user() orders by userid
+        // then ticket type, not ticket id -- re-sort here so "the ticket the
+        // toggle acts on" is well-defined and stable) -- see this file's own
+        // docblock for why a multi-ticket holder's toggle targets only this one.
+        $ticketsbyid = $tickets;
+        usort($ticketsbyid, fn($a, $b) => $a->id <=> $b->id);
+        $primaryticket = $ticketsbyid[0];
+        $primarycheckedin = $primaryticket->checkedintime !== null;
 
-    if ($tickets) {
-        $tickettypenames = array_unique(array_map(
-            fn($ticket) => format_string($ticket->tickettypename),
-            $tickets
-        ));
-        $tickettypetext = implode(', ', $tickettypenames);
-
-        $checkedintickets = array_filter($tickets, fn($ticket) => $ticket->checkedintime !== null);
-        $ischeckedin = (bool) $checkedintickets;
-        if ($checkedintickets) {
-            $checkedintext = get_string('yes');
-            $latestcheckintime = max(array_map(fn($ticket) => (int) $ticket->checkedintime, $checkedintickets));
-            $checkintimetext = implode(', ', array_map(
-                fn($ticket) => userdate((int) $ticket->checkedintime),
-                $checkedintickets
-            ));
-        } else {
-            $checkedintext = get_string('no');
-            $latestcheckintime = 0;
-            $checkintimetext = '-';
-        }
-    } else {
-        $tickettypetext = get_string('noticketheld', 'confcheckin');
-        $ischeckedin = false;
-        $checkedintext = get_string('no');
-        $latestcheckintime = 0;
-        $checkintimetext = '-';
+        $togglelabel = $primarycheckedin
+            ? get_string('removecheckin', 'confcheckin')
+            : get_string('checkin', 'confcheckin');
+        $toggleurl = new moodle_url($pageurl, [
+            'togglecheckin' => $primaryticket->id,
+            'checkedin'     => $primarycheckedin ? 0 : 1,
+            'sesskey'       => sesskey(),
+        ]);
+        $toggleclass = 'btn btn-sm ' . ($primarycheckedin ? 'btn-outline-danger' : 'btn-outline-success');
+        $togglehtml = html_writer::link($toggleurl, $togglelabel, ['class' => $toggleclass]);
     }
 
-    $tickettypecell = new html_table_cell($tickettypetext);
-    $tickettypecell->attributes['data-column'] = 'tickettype';
-    $tickettypecell->attributes['data-sort-value'] = $tickettypetext;
-
-    $checkedincell = new html_table_cell($checkedintext);
-    $checkedincell->attributes['data-column'] = 'checkedin';
-    // Sorts as a boolean group regardless of the translated Yes/No text (a
-    // string sort would not reliably group them together in every language).
-    $checkedincell->attributes['data-sort-value'] = $ischeckedin ? '1' : '0';
-
-    $checkintimecell = new html_table_cell($checkintimetext);
-    $checkintimecell->attributes['data-column'] = 'checkintime';
-    // Sorts by the raw timestamp, not the locale-formatted display text (which
-    // would not sort chronologically as a plain string).
-    $checkintimecell->attributes['data-sort-value'] = (string) $latestcheckintime;
-
-    $row = [$namecell, $tickettypecell, $checkedincell, $checkintimecell];
-
-    if ($cantogglecheckin) {
-        if ($tickets) {
-            // Earliest-issued ticket first (get_tickets_by_user() orders by userid
-            // then ticket type, not ticket id -- re-sort here so "the ticket the
-            // toggle acts on" is well-defined and stable) -- see this file's own
-            // docblock for why a multi-ticket holder's toggle targets only this one.
-            $ticketsbyid = $tickets;
-            usort($ticketsbyid, fn($a, $b) => $a->id <=> $b->id);
-            $primaryticket = $ticketsbyid[0];
-            $primarycheckedin = $primaryticket->checkedintime !== null;
-
-            $togglelabel = $primarycheckedin
-                ? get_string('removecheckin', 'confcheckin')
-                : get_string('checkin', 'confcheckin');
-            $toggleurl = new moodle_url($pageurl, [
-                'togglecheckin' => $primaryticket->id,
-                'checkedin'     => $primarycheckedin ? 0 : 1,
-                'sesskey'       => sesskey(),
-            ]);
-            $toggleclass = 'btn btn-sm ' . ($primarycheckedin ? 'btn-outline-danger' : 'btn-outline-success');
-            $row[] = html_writer::link($toggleurl, $togglelabel, ['class' => $toggleclass]);
-        } else {
-            $row[] = '';
-        }
-    }
-
-    $table->data[] = $row;
+    $table->add_user($user, $tickets, $togglehtml);
 }
 
-echo html_writer::table($table);
+$table->print_table();
 
 echo $OUTPUT->footer();

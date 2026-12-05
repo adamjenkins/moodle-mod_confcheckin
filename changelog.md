@@ -1,5 +1,39 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Every table is sortable by clicking its column headers, ascending and descending, with core's
+  `flexible_table` (owner, 2026-12-05: "If I don't ask and it's got a table, make the table
+  sortable"). The sort is kept as the user's preference (`flextable_<uniqueid>`), and core's
+  "Reset table preferences" returns to the page's default order. New `classes/table/`:
+  `array_table` (rows built and sorted in PHP: numbers, times and yes/no by their raw value,
+  text in natural order ignoring case, empty values last) and one class per table:
+  - `report_table`, the check-in report: name (first or last), ticket type, checked in,
+    check-in time. Replaces the client-side sorting of 2026-07-08, so the sort now survives a
+    reload and the check-in toggle. The toggle column is not sortable.
+  - `tickettypes_table`: name, price, capacity (unlimited last), max per user, presenter only,
+    visible, auto-grant, eligibility, add to group. The manual sort order stays the default
+    view, and header sorting never writes `sortorder`. The badge marker preview and the
+    edit/delete icons are not sortable.
+  - `promocodes_table` (code, ticket type, uses, expiry with "never" last),
+    `orphanedtickets_table` (holder, ticket type, purchased, checked in, reason),
+    `mytickets_table` on the purchase page (ticket type, origin, purchased, checked in) and
+    `index_table` (name).
+
+### Removed
+
+- `amd/src/report_table.js`, its build, and its header styles in `styles.css`.
+
+### Tests
+
+- `tests/table/tables_test.php`: a sort test per table, the preference kept across visits,
+  and ticket type `sortorder` left unchanged by a header sort.
+- `tests/behat/report.feature`: sorting the check-in report by ticket type, both ways, and the
+  sort kept after a check-in toggle. The plugin generator gains `create_tickettype()` and
+  `create_ticket()`, with a Behat generator for `ticket types` and `tickets`.
+
 ## [0.1.6] - 2026-12-05
 
 Fixes from a release preflight audit of 0.1.5.

@@ -35,6 +35,7 @@ use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\marker;
 use mod_confcheckin\local\placeholder;
 use mod_confcheckin\local\ticket_service;
+use mod_confcheckin\table\tickettypes_table;
 
 $id = required_param('id', PARAM_INT);
 $deleteid = optional_param('delete', 0, PARAM_INT);
@@ -286,21 +287,10 @@ $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $con
 if ($tickettypes) {
     $groupnames = groups_get_all_groups($course->id, 0, 0, 'g.id, g.name');
 
-    $table = new html_table();
-    $table->head = [
-        get_string('tickettypename', 'confcheckin'),
-        get_string('price', 'confcheckin'),
-        get_string('capacity', 'confcheckin'),
-        get_string('maxperuser', 'confcheckin'),
-        get_string('presenteronly', 'confcheckin'),
-        get_string('visible', 'confcheckin'),
-        get_string('autogrant', 'confcheckin'),
-        get_string('eligibilityheader', 'confcheckin'),
-        get_string('addtogroupheader', 'confcheckin'),
-        get_string('markerheader', 'confcheckin'),
-        '',
-    ];
-    $table->attributes['class'] = 'generaltable';
+    // Every data column sortable (owner, 2026-12-05); the manual sortorder stays the
+    // default view and header sorting never changes it: classes/table/tickettypes_table.php.
+    $table = new tickettypes_table($pageurl);
+    $table->setup();
 
     foreach ($tickettypes as $tickettype) {
         $capacitylabel = $tickettype->capacity === null
@@ -384,23 +374,23 @@ if ($tickettypes) {
             'custom-control custom-switch'
         );
 
-        $table->data[] = [
-            format_string($tickettype->name),
-            \core_payment\helper::get_cost_as_string((float) $tickettype->price, $tickettype->currency),
-            $capacitylabel,
-            $maxperuserlabel,
-            $tickettype->presenteronly ? get_string('yes') : get_string('no'),
-            $visibleswitch,
-            $autograntlabel,
-            $eligibilitylabel,
-            $addtogrouplabel,
-            confcheckin_marker_cell($context, $tickettype),
-            $editlink . ' ' . $deletelink,
-        ];
+        $table->add_tickettype($tickettype, [
+            'name'          => format_string($tickettype->name),
+            'price'         => \core_payment\helper::get_cost_as_string((float) $tickettype->price, $tickettype->currency),
+            'capacity'      => $capacitylabel,
+            'maxperuser'    => $maxperuserlabel,
+            'presenteronly' => $tickettype->presenteronly ? get_string('yes') : get_string('no'),
+            'visible'       => $visibleswitch,
+            'autogrant'     => $autograntlabel,
+            'eligibility'   => $eligibilitylabel,
+            'addtogroup'    => $addtogrouplabel,
+            'marker'        => confcheckin_marker_cell($context, $tickettype),
+            'actions'       => $editlink . ' ' . $deletelink,
+        ]);
     }
 
     $PAGE->requires->js_call_amd('mod_confcheckin/tickettype_toggle', 'init');
-    echo html_writer::table($table);
+    $table->print_table();
 } else {
     echo $OUTPUT->notification(get_string('notickettypes', 'confcheckin'), 'info');
 }

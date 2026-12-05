@@ -46,6 +46,7 @@ use mod_confcheckin\local\checkin_service;
 use mod_confcheckin\local\eligibility;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\ticket_service;
+use mod_confcheckin\table\mytickets_table;
 
 $id = required_param('id', PARAM_INT);
 $action = optional_param('action', '', PARAM_ALPHA);
@@ -129,15 +130,9 @@ if ($mytickets) {
     $tickettypenames = $DB->get_records_menu('confcheckin_tickettype', ['confcheckin' => $confcheckin->id], '', 'id, name');
     $canviewowncertificate = has_capability('mod/confcheckin:viewowncertificate', $context);
     echo $OUTPUT->heading(get_string('mytickets', 'confcheckin'), $headinglevel + 1);
-    $mytable = new html_table();
-    $mytable->head = [
-        get_string('tickettypename', 'confcheckin'),
-        get_string('origin', 'confcheckin'),
-        get_string('purchased', 'confcheckin'),
-        get_string('checkedin', 'confcheckin'),
-        '',
-    ];
-    $mytable->attributes['class'] = 'generaltable';
+    // Every data column sortable (owner, 2026-12-05): classes/table/mytickets_table.php.
+    $mytable = new mytickets_table($pageurl);
+    $mytable->setup();
     // One badge per person (MoodleMoot 2027 spec item 4): only the badge ticket's row
     // offers it; the badge shows the other tickets' markers.
     $mybadgeticket = ticket_service::get_badge_ticket((int) $confcheckin->id, (int) $USER->id);
@@ -159,15 +154,14 @@ if ($mytickets) {
             );
         }
 
-        $mytable->data[] = [
+        $mytable->add_ticket(
+            $ticket,
             format_string($tickettypenames[$ticket->tickettypeid] ?? '?'),
-            get_string('origin:' . $ticket->origin, 'confcheckin'),
-            userdate($ticket->timecreated),
-            $ischeckedin ? get_string('checkedin', 'confcheckin') : '-',
-            implode(' | ', $downloadlinks),
-        ];
+            $ischeckedin,
+            implode(' | ', $downloadlinks)
+        );
     }
-    echo html_writer::table($mytable);
+    $mytable->print_table();
 }
 
 // Promo code redemption box.

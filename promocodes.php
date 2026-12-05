@@ -31,6 +31,7 @@ require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\form\promocode_form;
 use mod_confcheckin\local\instance_helper;
+use mod_confcheckin\table\promocodes_table;
 
 $id = required_param('id', PARAM_INT);
 $deleteid = optional_param('delete', 0, PARAM_INT);
@@ -167,23 +168,11 @@ echo $OUTPUT->heading(get_string('managepromocodes', 'confcheckin'), $headinglev
 $promocodes = $DB->get_records('confcheckin_promocode', ['confcheckin' => $confcheckin->id], 'code ASC');
 
 if ($promocodes) {
-    $table = new html_table();
-    $table->head = [
-        get_string('promocode', 'confcheckin'),
-        get_string('grantsticketype', 'confcheckin'),
-        get_string('uses', 'confcheckin'),
-        get_string('timeexpires', 'confcheckin'),
-        '',
-    ];
-    $table->attributes['class'] = 'generaltable';
+    // Every data column sortable (owner, 2026-12-05): classes/table/promocodes_table.php.
+    $table = new promocodes_table($pageurl);
+    $table->setup();
 
     foreach ($promocodes as $promocode) {
-        $usesleft = $promocode->maxuses === null
-            ? ((int) $promocode->timesused . ' / ' . get_string('unlimited', 'confcheckin'))
-            : ((int) $promocode->timesused . ' / ' . (int) $promocode->maxuses);
-
-        $expires = $promocode->timeexpires ? userdate($promocode->timeexpires) : get_string('never');
-
         $editurl = new moodle_url($pageurl, ['edit' => $promocode->id]);
         $editlink = $OUTPUT->action_icon(
             $editurl,
@@ -200,16 +189,14 @@ if ($promocodes) {
             ['title' => get_string('delete')]
         );
 
-        $table->data[] = [
-            s($promocode->code),
+        $table->add_promocode(
+            $promocode,
             $tickettypeoptions[$promocode->tickettypeid] ?? get_string('error:invalidtickettype', 'confcheckin'),
-            $usesleft,
-            $expires,
-            $editlink . ' ' . $deletelink,
-        ];
+            $editlink . ' ' . $deletelink
+        );
     }
 
-    echo html_writer::table($table);
+    $table->print_table();
 } else {
     echo $OUTPUT->notification(get_string('nopromocodes', 'confcheckin'), 'info');
 }

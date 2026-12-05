@@ -36,6 +36,7 @@ require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 use mod_confcheckin\local\checkin_service;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\ticket_service;
+use mod_confcheckin\table\orphanedtickets_table;
 
 $id = required_param('id', PARAM_INT);
 $revokeid = optional_param('revoke', 0, PARAM_INT);
@@ -90,37 +91,21 @@ if (!$orphaned) {
     exit;
 }
 
-$table = new html_table();
-$table->head = [
-    get_string('mytickets', 'confcheckin'),
-    get_string('tickettypename', 'confcheckin'),
-    get_string('purchased', 'confcheckin'),
-    get_string('checkedin', 'confcheckin'),
-    get_string('orphanedreason', 'confcheckin'),
-    '',
-];
-$table->attributes['class'] = 'generaltable';
+// Every data column sortable (owner, 2026-12-05): classes/table/orphanedtickets_table.php.
+$table = new orphanedtickets_table($pageurl);
+$table->setup();
 
 foreach ($orphaned as $entry) {
     $ticket = $entry['ticket'];
-    $tickettype = $entry['tickettype'];
-
-    $ticketuser = \core_user::get_user((int) $ticket->userid);
-    $ischeckedin = checkin_service::has_checked_in((int) $ticket->id);
-
     $revokeurl = new moodle_url($pageurl, ['revoke' => $ticket->id, 'sesskey' => sesskey()]);
-    $revokelink = html_writer::link($revokeurl, get_string('revoke', 'confcheckin'));
-
-    $table->data[] = [
-        $ticketuser ? s(fullname($ticketuser)) : '?',
-        format_string($tickettype->name),
-        userdate($ticket->timecreated),
-        $ischeckedin ? get_string('checkedin', 'confcheckin') : '-',
-        get_string('orphanedreason:' . $entry['reason'], 'confcheckin'),
-        $revokelink,
-    ];
+    $table->add_orphan(
+        $entry,
+        \core_user::get_user((int) $ticket->userid) ?: null,
+        checkin_service::has_checked_in((int) $ticket->id),
+        html_writer::link($revokeurl, get_string('revoke', 'confcheckin'))
+    );
 }
 
-echo html_writer::table($table);
+$table->print_table();
 
 echo $OUTPUT->footer();
