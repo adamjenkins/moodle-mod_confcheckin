@@ -17,7 +17,7 @@
 namespace mod_confcheckin\table;
 
 /**
- * The course's list of Conference Check-in activities (index.php), sortable by name.
+ * The course's list of Conference check-in activities (index.php), sortable by name.
  * Default order: the course order.
  *
  * @package    mod_confcheckin
@@ -31,7 +31,7 @@ class index_table extends array_table {
      * @param \moodle_url $baseurl The index page
      */
     public function __construct(\moodle_url $baseurl) {
-        parent::__construct('mod_confcheckin-index', $baseurl, ['name' => get_string('name')], [], 'mod_index');
+        parent::__construct(self::TABLES['index'], $baseurl, ['name' => get_string('name')], [], 'mod_index');
     }
 
     /**

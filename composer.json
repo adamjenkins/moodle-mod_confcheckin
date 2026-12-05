@@ -1,6 +1,6 @@
 {
     "name": "adamjenkins/moodle-mod_confcheckin",
-    "description": "Conference Check-in - a Moodle activity module for selling/issuing conference tickets, generating QR-coded badges, and recording attendance.",
+    "description": "Conference check-in - a Moodle activity module for selling/issuing conference tickets, generating QR-coded badges, and recording attendance.",
     "type": "moodle-mod",
     "require": {
         "moodle/moodle": "^5.2",

@@ -1,16 +1,16 @@
 # camp listing manifest — descriptive content for your plugin's page.
 # Edit freely and commit; camp ingests this file at each tagged release.
 # Schema: https://camp-registry.org/schema/listing.schema.json
-name: Conference Check-in
-summary: 'Conference Check-in sells and issues conference tickets in a Moodle course, prints QR-coded badges and tickets plus receipts and certificates, and records check-in with a camera QR scanner.'
+name: Conference check-in
+summary: 'Conference check-in sells and issues conference tickets in a Moodle course, prints QR-coded badges and tickets plus receipts and certificates, and records check-in with a camera QR scanner.'
 description: |
   The registration desk of the Conference Tools suite (with Conference
-  Submissions, Conference Program and Conference Scheduler).
+  submissions, Conference program and Conference scheduler).
 
   - **Ticket types** with a price in any ISO 4217 currency, an optional
     capacity, limit per user and sales window (such as an early bird), a
     visibility switch, presenter-only types for speakers on accepted
-    submissions in the linked Conference Program, group or enrolment-method
+    submissions in the linked Conference program, group or enrolment-method
     eligibility, automatic free tickets for a group or enrolment method (with
     an Orphaned tickets report), and adding ticket holders to a group.
   - **Getting a ticket:** paid tickets through Moodle's own payment system

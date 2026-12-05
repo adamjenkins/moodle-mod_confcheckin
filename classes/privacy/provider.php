@@ -23,6 +23,7 @@ use core_privacy\local\request\contextlist;
 use core_privacy\local\request\helper as request_helper;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
+use mod_confcheckin\table\array_table;
 
 /**
  * Privacy provider for mod_confcheckin.
@@ -67,6 +68,11 @@ use core_privacy\local\request\writer;
  * userlist (component 'core_payment'); when it does, these methods handle only the
  * payment rows and leave the ticket data to this plugin's own call.
  *
+ * Each table of the plugin keeps the sort a user chose by clicking its headers in the
+ * user preference flextable_<table id> (core flexible_table, 2026-12-05). Those are
+ * declared and exported here (preflight 2026-12-06, 4a); core deletes a user's
+ * preferences with the user, and db/uninstall.php deletes them with the plugin.
+ *
  * @package    mod_confcheckin
  * @copyright  2020 Shamim Rezaie <shamim@moodle.com>
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -76,7 +82,8 @@ class provider implements
     \core_payment\privacy\consumer_provider,
     \core_privacy\local\metadata\provider,
     \core_privacy\local\request\core_userlist_provider,
-    \core_privacy\local\request\plugin\provider {
+    \core_privacy\local\request\plugin\provider,
+    \core_privacy\local\request\user_preference_provider {
     /** Payment area this plugin uses with core_payment. */
     private const PAYMENTAREA = 'tickettype';
 
@@ -246,7 +253,55 @@ class provider implements
 
         $collection->add_subsystem_link('core_payment', [], 'privacy:metadata:core_payment');
 
+        // The sort each user chose by clicking a table header (2026-12-06, preflight 4a).
+        foreach (array_table::preference_names() as $name) {
+            $collection->add_user_preference($name, 'privacy:metadata:preference:tablesort');
+        }
+
         return $collection;
+    }
+
+    /**
+     * Exports the user's table sort preferences: for each table, the columns it is
+     * sorted by and the direction, by their header text.
+     *
+     * @param int $userid The user
+     * @return void
+     */
+    public static function export_user_preferences(int $userid) {
+        $tablenames = [
+            'report'          => get_string('checkinreport', 'confcheckin'),
+            'tickettypes'     => get_string('managetickettypes', 'confcheckin'),
+            'promocodes'      => get_string('managepromocodes', 'confcheckin'),
+            'orphanedtickets' => get_string('orphanedtickets', 'confcheckin'),
+            'mytickets'       => get_string('mytickets', 'confcheckin'),
+            'index'           => get_string('modulenameplural', 'confcheckin'),
+        ];
+        foreach (array_table::preference_names() as $key => $name) {
+            $value = get_user_preferences($name, null, $userid);
+            if ($value === null) {
+                continue;
+            }
+            $headers = array_table::create($key)->get_column_headers();
+            $sorts = [];
+            foreach ((json_decode($value, true)['sortby'] ?? []) as $column => $direction) {
+                if (!empty($headers[$column])) {
+                    $label = $headers[$column];
+                } else if (get_string_manager()->string_exists((string) $column, 'moodle')) {
+                    // A name field of a "fullname" column: First name, Last name.
+                    $label = get_string((string) $column);
+                } else {
+                    $label = (string) $column;
+                }
+                $sortkey = (int) $direction === SORT_DESC ? 'privacy:tablesort:desc' : 'privacy:tablesort:asc';
+                $sorts[] = get_string($sortkey, 'confcheckin', $label);
+            }
+            $description = get_string('privacy:tablesort', 'confcheckin', (object) [
+                'table' => $tablenames[$key],
+                'sort'  => $sorts ? implode(', ', $sorts) : get_string('privacy:tablesort:none', 'confcheckin'),
+            ]);
+            writer::export_user_preference('mod_confcheckin', $name, $value, $description);
+        }
     }
 
     /**

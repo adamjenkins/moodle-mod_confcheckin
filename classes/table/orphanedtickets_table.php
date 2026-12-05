@@ -31,7 +31,7 @@ class orphanedtickets_table extends array_table {
      * @param \moodle_url $baseurl The orphaned ticket page
      */
     public function __construct(\moodle_url $baseurl) {
-        parent::__construct('mod_confcheckin-orphanedtickets', $baseurl, [
+        parent::__construct(self::TABLES['orphanedtickets'], $baseurl, [
             'fullname'    => get_string('mytickets', 'confcheckin'),
             'tickettype'  => get_string('tickettypename', 'confcheckin'),
             'timecreated' => get_string('purchased', 'confcheckin'),

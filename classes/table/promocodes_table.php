@@ -31,7 +31,7 @@ class promocodes_table extends array_table {
      * @param \moodle_url $baseurl The promo code page
      */
     public function __construct(\moodle_url $baseurl) {
-        parent::__construct('mod_confcheckin-promocodes', $baseurl, [
+        parent::__construct(self::TABLES['promocodes'], $baseurl, [
             'code'        => get_string('promocode', 'confcheckin'),
             'tickettype'  => get_string('grantsticketype', 'confcheckin'),
             'uses'        => get_string('uses', 'confcheckin'),

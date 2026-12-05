@@ -361,17 +361,17 @@ if ($tickettypes) {
         $visibleswitch = html_writer::div(
             html_writer::empty_tag('input', [
                 'type'                => 'checkbox',
-                'class'               => 'custom-control-input mod_confcheckin-tickettype-visible-toggle',
+                'class'               => 'form-check-input mod_confcheckin-tickettype-visible-toggle',
                 'id'                  => 'mod_confcheckin-tickettype-visible-' . $tickettype->id,
                 'data-cmid'           => $cm->id,
                 'data-tickettypeid'   => $tickettype->id,
                 'checked'             => $tickettype->visible ? 'checked' : null,
             ]) . html_writer::tag(
                 'label',
-                html_writer::span(get_string('visible', 'confcheckin'), 'sr-only'),
-                ['class' => 'custom-control-label', 'for' => 'mod_confcheckin-tickettype-visible-' . $tickettype->id]
+                html_writer::span(get_string('visible', 'confcheckin'), 'visually-hidden'),
+                ['class' => 'form-check-label', 'for' => 'mod_confcheckin-tickettype-visible-' . $tickettype->id]
             ),
-            'custom-control custom-switch'
+            'form-check form-switch'
         );
 
         $table->add_tickettype($tickettype, [

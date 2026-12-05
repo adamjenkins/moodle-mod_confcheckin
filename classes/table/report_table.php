@@ -49,7 +49,7 @@ class report_table extends array_table {
         if ($withtoggle) {
             $columns['toggle'] = '';
         }
-        parent::__construct('mod_confcheckin-report', $baseurl, $columns, ['toggle'], 'mod_confcheckin-report-table');
+        parent::__construct(self::TABLES['report'], $baseurl, $columns, ['toggle'], 'mod_confcheckin-report-table');
         $this->courseid = $courseid;
     }
 

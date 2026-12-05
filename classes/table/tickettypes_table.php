@@ -36,7 +36,7 @@ class tickettypes_table extends array_table {
      * @param \moodle_url $baseurl The ticket type page
      */
     public function __construct(\moodle_url $baseurl) {
-        parent::__construct('mod_confcheckin-tickettypes', $baseurl, [
+        parent::__construct(self::TABLES['tickettypes'], $baseurl, [
             'name'          => get_string('tickettypename', 'confcheckin'),
             'price'         => get_string('price', 'confcheckin'),
             'capacity'      => get_string('capacity', 'confcheckin'),

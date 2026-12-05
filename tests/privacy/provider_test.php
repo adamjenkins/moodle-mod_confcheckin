@@ -351,4 +351,39 @@ final class provider_test extends advanced_testcase {
         $names = array_map(fn($item) => $item->get_name(), $collection->get_collection());
         $this->assertContains('core_payment', $names);
     }
+
+    /**
+     * The sort a user chose by clicking a table header is kept as a user preference
+     * (flextable_<table id>), so the provider declares those preferences and exports them.
+     */
+    public function test_table_sort_preferences_are_declared_and_exported(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+
+        // A header click, as on report.php: core saves it as the user's preference.
+        $_GET['tsort'] = 'checkintime';
+        $_GET['tdir'] = SORT_DESC;
+        $table = new \mod_confcheckin\table\report_table(new \moodle_url('/mod/confcheckin/report.php'), 1, false);
+        $table->setup();
+        unset($_GET['tsort'], $_GET['tdir']);
+        $this->assertNotNull(get_user_preferences('flextable_mod_confcheckin-report', null, $user));
+
+        $collection = provider::get_metadata(new \core_privacy\local\metadata\collection('mod_confcheckin'));
+        $names = array_map(fn($item) => $item->get_name(), $collection->get_collection());
+        $this->assertContains('flextable_mod_confcheckin-report', $names, 'The table sort preference is not declared.');
+
+        \core_privacy\manager::component_class_callback(
+            'mod_confcheckin',
+            \core_privacy\local\request\user_preference_provider::class,
+            'export_user_preferences',
+            [(int) $user->id]
+        );
+        $preferences = (array) writer::with_context(\context_system::instance())->get_user_preferences('mod_confcheckin');
+        $this->assertArrayHasKey('flextable_mod_confcheckin-report', $preferences, 'The table sort preference is not exported.');
+        $this->assertStringContainsString(
+            get_string('checkintime', 'confcheckin'),
+            $preferences['flextable_mod_confcheckin-report']->description
+        );
+    }
 }

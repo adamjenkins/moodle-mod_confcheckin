@@ -1,5 +1,5 @@
 @mod @mod_confcheckin
-Feature: The Conference Check-in page offers each role its own actions
+Feature: The Conference check-in page offers each role its own actions
   In order to run a conference's ticketing
   As a teacher or a student
   I need to see the actions my role allows and no others

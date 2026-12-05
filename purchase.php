@@ -166,17 +166,21 @@ if ($mytickets) {
 
 // Promo code redemption box.
 echo $OUTPUT->heading(get_string('redeempromocode', 'confcheckin'), $headinglevel + 1);
-echo html_writer::start_tag('form', ['method' => 'post', 'action' => $pageurl->out(false), 'class' => 'form-inline mb-4']);
+echo html_writer::start_tag('form', [
+    'method' => 'post',
+    'action' => $pageurl->out(false),
+    'class'  => 'd-flex flex-wrap align-items-center gap-2 mb-4',
+]);
 echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'promo']);
 echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
 // A real (visually hidden) label, not just the placeholder: placeholders are
 // not labels (WCAG 3.3.2) -- same pattern scan.php's token input already uses.
-echo html_writer::label(get_string('promocode', 'confcheckin'), 'confcheckin-promocode', true, ['class' => 'sr-only']);
+echo html_writer::label(get_string('promocode', 'confcheckin'), 'confcheckin-promocode', true, ['class' => 'visually-hidden']);
 echo html_writer::empty_tag('input', [
     'type'        => 'text',
     'id'          => 'confcheckin-promocode',
     'name'        => 'code',
-    'class'       => 'form-control mr-2',
+    'class'       => 'form-control w-auto',
     'placeholder' => get_string('promocode', 'confcheckin'),
     'required'    => 'required',
 ]);
@@ -249,7 +253,7 @@ foreach ($tickettypes as $tickettype) {
     } else if ($reachedmaxperuser) {
         echo $OUTPUT->notification(get_string('maxperuserreached', 'confcheckin'), 'warning');
     } else if ($isfree) {
-        echo html_writer::tag('p', get_string('free', 'confcheckin'), ['class' => 'font-weight-bold']);
+        echo html_writer::tag('p', get_string('free', 'confcheckin'), ['class' => 'fw-bold']);
         echo html_writer::start_tag('form', ['method' => 'post', 'action' => $pageurl->out(false)]);
         echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'free']);
         echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'tickettypeid', 'value' => $tickettype->id]);
@@ -264,7 +268,7 @@ foreach ($tickettypes as $tickettype) {
         echo html_writer::tag(
             'p',
             \core_payment\helper::get_cost_as_string((float) $tickettype->price, $tickettype->currency),
-            ['class' => 'font-weight-bold']
+            ['class' => 'fw-bold']
         );
 
         if (empty($confcheckin->paymentaccountid)) {

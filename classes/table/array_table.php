@@ -41,6 +41,20 @@ use core_table\flexible_table;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class array_table extends flexible_table {
+    /**
+     * Every table of the plugin, by its uniqueid. Each keeps its sort in the user
+     * preference flextable_<uniqueid>, which the privacy provider declares and exports
+     * and db/uninstall.php deletes.
+     */
+    public const TABLES = [
+        'report'          => 'mod_confcheckin-report',
+        'tickettypes'     => 'mod_confcheckin-tickettypes',
+        'promocodes'      => 'mod_confcheckin-promocodes',
+        'orphanedtickets' => 'mod_confcheckin-orphanedtickets',
+        'mytickets'       => 'mod_confcheckin-mytickets',
+        'index'           => 'mod_confcheckin-index',
+    ];
+
     /** @var array[] The rows, each ['cells' => column => html, 'sort' => column => value]. */
     protected array $rows = [];
 
@@ -159,6 +173,42 @@ class array_table extends flexible_table {
             $this->add_data($row);
         }
         $this->finish_output();
+    }
+
+    /**
+     * The names of the user preferences the plugin's tables keep their sort in.
+     *
+     * @return string[] Table key => preference name
+     */
+    public static function preference_names(): array {
+        return array_map(fn(string $uniqueid): string => 'flextable_' . $uniqueid, self::TABLES);
+    }
+
+    /**
+     * One of the plugin's tables with its columns defined, by its key in TABLES.
+     *
+     * @param string $key A key of TABLES
+     * @return array_table
+     */
+    public static function create(string $key): array_table {
+        $url = new \moodle_url('/mod/confcheckin/index.php');
+        return match ($key) {
+            'report'          => new report_table($url, 0, true),
+            'tickettypes'     => new tickettypes_table($url),
+            'promocodes'      => new promocodes_table($url),
+            'orphanedtickets' => new orphanedtickets_table($url),
+            'mytickets'       => new mytickets_table($url),
+            'index'           => new index_table($url),
+        };
+    }
+
+    /**
+     * The header text of each column.
+     *
+     * @return string[] Column name => header text
+     */
+    public function get_column_headers(): array {
+        return array_combine(array_keys($this->columns), $this->headers);
     }
 
     /**

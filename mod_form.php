@@ -27,7 +27,7 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/course/moodleform_mod.php');
 
 /**
- * Settings form for the Conference Check-in activity.
+ * Settings form for the Conference check-in activity.
  *
  * Ticket type/promo code management and the TinyMCE template editor get
  * their own dedicated screens (tickettypes.php, promocodes.php), the same

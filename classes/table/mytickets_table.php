@@ -31,7 +31,7 @@ class mytickets_table extends array_table {
      * @param \moodle_url $baseurl The purchase page
      */
     public function __construct(\moodle_url $baseurl) {
-        parent::__construct('mod_confcheckin-mytickets', $baseurl, [
+        parent::__construct(self::TABLES['mytickets'], $baseurl, [
             'tickettype'  => get_string('tickettypename', 'confcheckin'),
             'origin'      => get_string('origin', 'confcheckin'),
             'timecreated' => get_string('purchased', 'confcheckin'),
