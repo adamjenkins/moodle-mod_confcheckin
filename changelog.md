@@ -1,12 +1,12 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.5] - 2026-12-05
 
 ### Added
 
 - `confcheckin_tickettype.markertext` (char 32, nullable) and the `marker` file area (itemid =
-  ticket type id); upgrade step 2026120500. `$plugin->version` 2026111001 -> 2026120500;
-  `release` unchanged.
+  ticket type id); upgrade step 2026120500. `$plugin->version` 2026111001 -> 2026120501,
+  `release` 0.1.4 -> 0.1.5.
 - `\mod_confcheckin\local\marker`: marker image lookup (PNG/JPEG/GIF at `/`; no size cap of its own, the site upload limit applies), the
   `ticket_symbol_<id>` placeholders (`build_placeholders()`, merged into
   `placeholder::build_context()`), request-cached data: URIs.
@@ -31,6 +31,12 @@
 - Privacy export names each ticket type held (`tickettype`) beside `tickettypeid`.
 - Backup/restore carries `markertext` and the marker images; deleting a ticket type deletes its
   marker image.
+
+### Fixed
+
+- `lang/en/confcheckin.php`: a blank line after the file's header comment. The current Moodle
+  code checker (moodle-cs 3.9) requires it (PSR12.Files.FileHeader.SpacingAfterDocblockBlock),
+  and GitHub CI's "Moodle Code Checker" step failed on it for 4b29dd8 on every matrix row.
 
 ## [0.1.4] - 2026-11-10
 
