@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.1.6] - 2026-12-05
+
+Fixes from a release preflight audit of 0.1.5.
+`$plugin->version` 2026120501 -> 2026120502 (capability and settings change, no schema change),
+`release` 0.1.5 -> 0.1.6.
+
+### Added
+
+- `instance_helper::can_access_holder()` / `restricted_group_ids()`: one group rule (separate
+  groups, no `moodle/site:accessallgroups`: only holders sharing one of the viewer's groups in
+  the activity) for the check-in report's toggle, the QR scanner and both badge downloads.
+- Admin setting `mod_confcheckin/imagehosts` (empty by default) and
+  `pdf_generator::is_allowed_image_host()`: template images are fetched only from the site's own
+  host or a listed one.
+- `marker::MAX_SHRINK_PIXELS` (40 MP): `shrink_image()` returns status `toobig` above it
+  (string `markershrinktoobig`) and raises the memory limit before decoding.
+- `marker::preview_url()`, carrying a `rev` parameter from the file's content hash.
+- `ticket_service::get_download_tickets()` and `instance_helper::require_ticket_download()`,
+  moved out of `badges.php` and `badge.php` so they can be tested.
+- `placeholder::DELIMITER_PATTERN`, the delimiter settings' paramtype.
+- Tests: `tests/access_test.php`, `tests/lib_test.php` (`confcheckin_pluginfile()` refusals), the
+  group rule, restore, image host, pixel cap and preview URL tests; the plugin generator's
+  `create_separate_groups_fixture()`; the first Behat feature, `tests/behat/view.feature`.
+
+### Fixed
+
+- Preflight 4d: `confcheckin_tickettype.showavailability` was missing from the backup, so a
+  restore reset it to 1; it is backed up, and restored as 0 or 1.
+- Preflight 3a/7f: restore cleans `name` and `markertext` with `PARAM_TEXT` and template
+  `content` and `presentationinfoformat` with `clean_text()`.
+- Preflight 1c: `record_checkin` checked in holders outside the scanner's groups;
+  `checkin_service::record_checkin()` takes the course module and refuses them with
+  `error:invalidqrtoken`.
+- Preflight 7h: `badges.php` and `badge.php` ignored separate groups.
+- Preflight 7g: any http(s) template image URL was fetched by the server.
+- Preflight 7i: `shrink_image()` decoded any pixel count; `badges.php` built its ZIP without a
+  sesskey (the view page's links now carry it).
+- Preflight 7j: `mod/confcheckin:scancheckin` has `RISK_PERSONAL`.
+- Preflight 6c: no `PARAM_RAW` without a reason. Price, capacity, maxperuser and maxuses are
+  `PARAM_NOTAGS` (blank still means unlimited, `validation()` parses them), the presentation
+  info format is `PARAM_CLEANHTML`, the delimiter settings use `DELIMITER_PATTERN`, and the
+  template editor's `PARAM_RAW` carries its reason.
+- The marker preview kept the old image for up to a day after a shrink (one-day cache, same URL).
+- `templates.php` printed the placeholder list without escaping the admin-set delimiters.
+
 ## [0.1.5] - 2026-12-05
 
 ### Added
