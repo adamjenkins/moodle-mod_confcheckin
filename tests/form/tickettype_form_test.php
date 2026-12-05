@@ -77,6 +77,26 @@ final class tickettype_form_test extends advanced_testcase {
         $this->assertSame([], $errors);
     }
 
+    /**
+     * Marker text (MoodleMoot 2027 spec item 4) is optional and at most 32 characters,
+     * counted as characters, not bytes (a Japanese code of 32 characters passes).
+     */
+    public function test_markertext_length(): void {
+        $this->resetAfterTest();
+
+        $form = new tickettype_form(null, self::FORM_CUSTOMDATA);
+
+        $this->assertArrayNotHasKey('markertext', $form->validation($this->base_data(['markertext' => '']), []));
+        $this->assertArrayNotHasKey(
+            'markertext',
+            $form->validation($this->base_data(['markertext' => str_repeat('懇', 32)]), [])
+        );
+        $this->assertArrayHasKey(
+            'markertext',
+            $form->validation($this->base_data(['markertext' => str_repeat('B', 33)]), [])
+        );
+    }
+
     public function test_missing_name_rejected(): void {
         $this->resetAfterTest();
 

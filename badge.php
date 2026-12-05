@@ -42,6 +42,7 @@ require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\local\checkin_service;
 use mod_confcheckin\local\pdf_generator;
+use mod_confcheckin\local\ticket_service;
 
 $id = required_param('id', PARAM_INT);
 $ticketid = required_param('ticketid', PARAM_INT);
@@ -81,6 +82,13 @@ if ($type === 'certificate') {
 
 if ($type === 'receipt' && $ticket->origin !== 'purchase') {
     throw new \moodle_exception('error:noreceiptforfree', 'confcheckin');
+}
+
+if ($type === 'badge') {
+    // A person wears one badge whichever of their tickets the link names
+    // (MoodleMoot 2027 spec item 4): print it from their badge ticket, same holder,
+    // so its QR code and the bulk ZIP's agree -- see ticket_service::get_badge_ticket().
+    $ticket = ticket_service::get_badge_ticket((int) $confcheckin->id, (int) $ticket->userid) ?? $ticket;
 }
 
 $tickettype = $DB->get_record('confcheckin_tickettype', ['id' => $ticket->tickettypeid], '*', MUST_EXIST);

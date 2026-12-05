@@ -663,6 +663,75 @@ class ticket_service {
     }
 
     /**
+     * The ticket whose badge a person wears (MoodleMoot 2027 spec item 4, 2026-12-05).
+     *
+     * A person may hold tickets of several types (e.g. Conference and Banquet) but
+     * wears ONE badge. It is printed from the ticket whose type comes first in the
+     * ticket type order (sortorder, then type id), the earliest such ticket if they
+     * hold several of that type. Its QR code checks in that ticket; the other tickets
+     * keep their own QR codes on their own ticket PDFs. The badge shows the other
+     * types through their ticket_symbol_<id> placeholders (see marker.php).
+     * Tickets whose type was deleted are left out, as badges.php already skips them.
+     *
+     * @param int $confcheckinid The confcheckin instance id
+     * @param int $userid The ticket holder
+     * @return \stdClass|null The confcheckin_ticket record, or null if they hold none
+     */
+    public static function get_badge_ticket(int $confcheckinid, int $userid): ?\stdClass {
+        $tickets = self::query_badge_tickets($confcheckinid, $userid);
+
+        return $tickets ? reset($tickets) : null;
+    }
+
+    /**
+     * Every holder's badge ticket in an activity (see get_badge_ticket()), for the
+     * bulk badge download.
+     *
+     * @param int $confcheckinid The confcheckin instance id
+     * @return \stdClass[] confcheckin_ticket records keyed by ticket id, in holder order
+     */
+    public static function get_badge_tickets(int $confcheckinid): array {
+        return self::query_badge_tickets($confcheckinid, null);
+    }
+
+    /**
+     * Shared query for get_badge_ticket()/get_badge_tickets(): the first ticket per
+     * user in ticket type order.
+     *
+     * @param int $confcheckinid The confcheckin instance id
+     * @param int|null $userid One holder, or null for all
+     * @return \stdClass[] Keyed by ticket id
+     */
+    private static function query_badge_tickets(int $confcheckinid, ?int $userid): array {
+        global $DB;
+
+        $params = ['confcheckin' => $confcheckinid];
+        $userwhere = '';
+        if ($userid !== null) {
+            $userwhere = ' AND t.userid = :userid';
+            $params['userid'] = $userid;
+        }
+
+        $sql = "SELECT t.*
+                  FROM {confcheckin_ticket} t
+                  JOIN {confcheckin_tickettype} tt ON tt.id = t.tickettypeid
+                 WHERE t.confcheckin = :confcheckin{$userwhere}
+              ORDER BY t.userid ASC, tt.sortorder ASC, tt.id ASC, t.id ASC";
+
+        $badges = [];
+        $seen = [];
+        foreach ($DB->get_records_sql($sql, $params) as $ticket) {
+            if (isset($seen[(int) $ticket->userid])) {
+                continue;
+            }
+            $seen[(int) $ticket->userid] = true;
+            $badges[(int) $ticket->id] = $ticket;
+        }
+
+        return $badges;
+    }
+
+    /**
      * Whether a ticket type currently has remaining capacity, WITHOUT locking or
      * reserving a seat. Suitable only for read/display purposes (e.g. purchase.php
      * deciding whether to show a "sold out" label) -- never for a purchase decision,

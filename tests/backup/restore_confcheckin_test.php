@@ -175,6 +175,52 @@ final class restore_confcheckin_test extends \restore_date_testcase {
     }
 
     /**
+     * A ticket type's marker text and marker image survive backup and restore, the
+     * image moved to the restored type's id (MoodleMoot 2027 spec item 4).
+     */
+    public function test_marker_text_and_image_are_restored(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $cm = get_coursemodule_from_instance('confcheckin', $confcheckin->id);
+        $context = \context_module::instance($cm->id);
+
+        $now = time();
+        $tickettypeid = (int) $DB->insert_record('confcheckin_tickettype', (object) [
+            'confcheckin'  => $confcheckin->id,
+            'name'         => 'Banquet',
+            'price'        => '0.00',
+            'currency'     => 'JPY',
+            'sortorder'    => 0,
+            'visible'      => 1,
+            'soldcount'    => 0,
+            'markertext'   => 'B',
+            'timecreated'  => $now,
+            'timemodified' => $now,
+        ]);
+        get_file_storage()->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'mod_confcheckin',
+            'filearea'  => \mod_confcheckin\local\marker::FILEAREA,
+            'itemid'    => $tickettypeid,
+            'filepath'  => '/',
+            'filename'  => 'banquet.png',
+        ], base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='));
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $newconfcheckin = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
+        $newcm = get_coursemodule_from_instance('confcheckin', $newconfcheckin->id);
+        $newcontext = \context_module::instance($newcm->id);
+        $newtickettype = $DB->get_record('confcheckin_tickettype', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
+
+        $this->assertSame('B', $newtickettype->markertext);
+        $file = \mod_confcheckin\local\marker::get_image_file($newcontext, (int) $newtickettype->id);
+        $this->assertNotNull($file);
+        $this->assertSame('banquet.png', $file->get_filename());
+    }
+
+    /**
      * A same-site restore keeps a system-level payment account, which the restored
      * course can use (security audit 2026-10-28, F2).
      */

@@ -126,6 +126,44 @@ final class provider_test extends advanced_testcase {
     }
 
     /**
+     * A person holding two ticket types (Conference and Banquet, MoodleMoot 2027 spec
+     * item 4) gets both exported, each with its type's name, and both deleted.
+     */
+    public function test_two_ticket_types_held_are_exported_and_deleted(): void {
+        $this->resetAfterTest();
+        global $DB;
+
+        [$context, $confcheckin, $attendee] = $this->create_checked_in_fixture();
+        $banquetid = (int) $DB->insert_record('confcheckin_tickettype', (object) [
+            'confcheckin'  => $confcheckin->id,
+            'name'         => 'Banquet',
+            'price'        => '0.00',
+            'currency'     => 'JPY',
+            'sortorder'    => 1,
+            'visible'      => 1,
+            'soldcount'    => 0,
+            'markertext'   => 'B',
+            'timecreated'  => time(),
+            'timemodified' => time(),
+        ]);
+        ticket_service::issue_free_ticket((int) $confcheckin->id, $banquetid, (int) $attendee->id);
+
+        provider::export_user_data(new approved_contextlist($attendee, 'mod_confcheckin', [$context->id]));
+        $data = writer::with_context($context)->get_data([get_string('privacy:metadata:confcheckin_ticket', 'confcheckin')]);
+        $names = array_map(static fn ($ticket) => $ticket->tickettype, $data->tickets);
+        sort($names);
+        $this->assertSame(['Banquet', 'Test ticket'], $names);
+        // The export writer is not reset between tests, and context ids repeat after a
+        // reset: leave nothing behind for later tests that assert an empty export.
+        writer::reset();
+
+        provider::delete_data_for_user(new approved_contextlist($attendee, 'mod_confcheckin', [$context->id]));
+        $this->assertSame(0, $DB->count_records('confcheckin_ticket', ['userid' => $attendee->id]));
+        // The ticket type and its marker are configuration and stay.
+        $this->assertSame('B', $DB->get_field('confcheckin_tickettype', 'markertext', ['id' => $banquetid]));
+    }
+
+    /**
      * delete_data_for_user() for the ATTENDEE removes their own ticket and its
      * check-in row entirely.
      */

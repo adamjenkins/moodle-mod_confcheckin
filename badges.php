@@ -36,6 +36,7 @@ require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 use mod_confcheckin\local\checkin_service;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\pdf_generator;
+use mod_confcheckin\local\ticket_service;
 
 $id = required_param('id', PARAM_INT);
 $type = optional_param('type', 'badge', PARAM_ALPHA);
@@ -51,7 +52,12 @@ if (!in_array($type, ['badge', 'ticket', 'receipt', 'certificate'], true)) {
 $viewurl = new moodle_url('/mod/confcheckin/view.php', ['id' => $cm->id]);
 
 $tickets = $DB->get_records('confcheckin_ticket', ['confcheckin' => $confcheckin->id], 'id ASC');
-if ($type === 'receipt') {
+if ($type === 'badge') {
+    // One badge per person, not per ticket (MoodleMoot 2027 spec item 4): someone
+    // holding Conference and Banquet tickets gets one badge, carrying the Banquet
+    // marker through its placeholder -- see ticket_service::get_badge_ticket().
+    $tickets = ticket_service::get_badge_tickets((int) $confcheckin->id);
+} else if ($type === 'receipt') {
     // No receipt for free/promo tickets -- Phase 4.3 decision, see badge.php.
     $tickets = array_filter($tickets, static fn (\stdClass $ticket): bool => $ticket->origin === 'purchase');
 } else if ($type === 'certificate') {

@@ -42,7 +42,9 @@
  * No persistent file storage exists for generated badge/ticket/receipt/certificate
  * PDFs (see pdf_generator.php -- they are rendered on demand, never saved), so this
  * plugin has nothing to annotate/back up there; only the standard intro file area
- * applies. Template content itself is a plain rich-text editor field with maxfiles 0
+ * applies, plus each ticket type's marker image (file area 'marker', itemid = the
+ * ticket type id, instance configuration like the type itself). Template content
+ * itself is a plain rich-text editor field with maxfiles 0
  * (see classes/form/template_form.php) -- no embedded file picker to annotate either.
  */
 class backup_confcheckin_activity_structure_step extends backup_activity_structure_step {
@@ -63,7 +65,8 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         $tickettype = new backup_nested_element('tickettype', ['id'], [
             'name', 'price', 'currency', 'capacity', 'maxperuser', 'presenteronly', 'validfrom',
             'validto', 'sortorder', 'visible', 'soldcount', 'groupid', 'enrolid',
-            'eligibilitygroupid', 'eligibilityenrolid', 'addtogroupid', 'timecreated', 'timemodified',
+            'eligibilitygroupid', 'eligibilityenrolid', 'addtogroupid', 'markertext', 'timecreated',
+            'timemodified',
         ]);
 
         $promocodes = new backup_nested_element('promocodes');
@@ -128,6 +131,8 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
 
         // Define file annotations.
         $confcheckin->annotate_files('mod_confcheckin', 'intro', null);
+        // Ticket type marker images (MoodleMoot 2027 spec item 4), itemid = ticket type id.
+        $tickettype->annotate_files('mod_confcheckin', 'marker', 'id');
 
         // Return the root element, wrapped into standard activity structure.
         return $this->prepare_activity_structure($confcheckin);

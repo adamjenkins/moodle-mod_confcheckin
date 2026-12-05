@@ -372,3 +372,42 @@ function confcheckin_reset_userdata($data) {
 
     return $status;
 }
+
+/**
+ * Serves mod_confcheckin files: only ticket type marker images (file area 'marker',
+ * MoodleMoot 2027 spec item 4), shown on the ticket type management page. PDFs embed
+ * the image themselves, so only ticket type managers need it served.
+ *
+ * @param stdClass $course The course
+ * @param stdClass $cm The course module
+ * @param context $context The context
+ * @param string $filearea The file area
+ * @param array $args itemid, then the file path parts
+ * @param bool $forcedownload Whether to force a download
+ * @param array $options Additional send_stored_file() options
+ * @return bool false if the file is not found; otherwise the file is sent and the script ends
+ */
+function confcheckin_pluginfile($course, $cm, $context, $filearea, $args, $forcedownload, array $options = []) {
+    global $DB;
+
+    if ($context->contextlevel != CONTEXT_MODULE || $filearea !== \mod_confcheckin\local\marker::FILEAREA) {
+        return false;
+    }
+
+    require_login($course, true, $cm);
+    require_capability('mod/confcheckin:managetickettypes', $context);
+
+    $itemid = (int) array_shift($args);
+    // The item must be a ticket type of THIS activity, not one named by a crafted URL.
+    if (!$DB->record_exists('confcheckin_tickettype', ['id' => $itemid, 'confcheckin' => $cm->instance])) {
+        return false;
+    }
+
+    $file = \mod_confcheckin\local\marker::get_image_file($context, $itemid);
+    $filename = array_pop($args);
+    if (!$file || $file->get_filename() !== $filename) {
+        return false;
+    }
+
+    send_stored_file($file, DAYSECS, 0, $forcedownload, $options);
+}

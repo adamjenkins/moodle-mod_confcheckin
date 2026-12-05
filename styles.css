@@ -206,3 +206,9 @@
     content: "\2193";
     opacity: 1;
 }
+
+/* Ticket type marker preview on the ticket type management page. */
+.mod_confcheckin-marker-preview {
+    max-height: 2rem;
+    width: auto;
+}

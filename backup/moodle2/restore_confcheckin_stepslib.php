@@ -116,10 +116,16 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
             $data->maxperuser = null;
         }
 
+        // A backup made before markers existed has no markertext; keep it to the column size.
+        $data->markertext = isset($data->markertext) && trim((string) $data->markertext) !== ''
+            ? \core_text::substr(trim((string) $data->markertext), 0, \mod_confcheckin\local\marker::MAXTEXTLENGTH)
+            : null;
+
         self::sanitise_restored_tickettype($data);
 
         $newitemid = $DB->insert_record('confcheckin_tickettype', $data);
-        $this->set_mapping('confcheckin_tickettype', $oldid, $newitemid);
+        // Restorefiles = true: add_related_files() restores the 'marker' images by this mapping.
+        $this->set_mapping('confcheckin_tickettype', $oldid, $newitemid, true);
     }
 
     /**
@@ -287,12 +293,15 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
     }
 
     /**
-     * Restores files attached to the confcheckin intro.
+     * Restores files attached to the confcheckin intro, and ticket type marker images.
      *
      * @return void
      */
     protected function after_execute() {
         $this->add_related_files('mod_confcheckin', 'intro', null);
+        // Marker images, itemid remapped through the ticket type mapping set in
+        // process_confcheckin_tickettype() (MoodleMoot 2027 spec item 4).
+        $this->add_related_files('mod_confcheckin', 'marker', 'confcheckin_tickettype');
     }
 
     /**

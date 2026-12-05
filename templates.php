@@ -35,6 +35,7 @@ require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\form\template_form;
 use mod_confcheckin\local\instance_helper;
+use mod_confcheckin\local\marker;
 use mod_confcheckin\local\pdf_generator;
 use mod_confcheckin\local\placeholder;
 
@@ -139,6 +140,21 @@ echo $OUTPUT->notification(
     ]),
     'info'
 );
+
+// One placeholder per ticket type (MoodleMoot 2027 spec item 4), listed with each
+// type's name, since the placeholder itself carries only the type id.
+$tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id], 'sortorder ASC, id ASC');
+if ($tickettypes) {
+    $items = [];
+    foreach ($tickettypes as $tickettype) {
+        $items[] = html_writer::tag('code', s(placeholder::wrap(marker::placeholder_name((int) $tickettype->id))))
+            . ' ' . get_string('tickettypemarkerfor', 'confcheckin', format_string($tickettype->name));
+    }
+    echo $OUTPUT->notification(
+        html_writer::tag('p', get_string('tickettypeplaceholders', 'confcheckin')) . html_writer::alist($items),
+        'info'
+    );
+}
 
 $form->display();
 

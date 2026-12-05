@@ -1,5 +1,18 @@
 # Changes
 
+## Unreleased
+
+- A person can hold several ticket types at once, for example a Conference ticket and a Banquet
+  ticket, whichever way each was issued (purchase, free, promo code or automatic).
+- Each ticket type can have a badge marker: a short text code and/or a small image (PNG, JPEG or
+  GIF, printed about 12 mm high).
+- Each ticket type has its own template placeholder, `ticket_symbol_` followed by the ticket
+  type's id, which prints that type's marker on the PDF of someone who holds that type and
+  nothing for anyone else. The placeholders are listed on the templates page.
+- Each person gets one badge, printed from their ticket whose type comes first in the display
+  order, carrying the markers of their other tickets. "Download all badges" now gives one badge
+  per person instead of one per ticket.
+
 ## v0.1.4
 
 - Security: badge, ticket, receipt and certificate templates can no longer make the server fetch

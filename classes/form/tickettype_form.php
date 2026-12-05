@@ -21,6 +21,8 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->libdir . '/formslib.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
+use mod_confcheckin\local\marker;
+
 /**
  * Add/edit ticket type mini-form used on tickettypes.php.
  *
@@ -117,10 +119,37 @@ class tickettype_form extends \moodleform {
         $mform->addElement('text', 'sortorder', get_string('sortorder', 'confcheckin'), ['size' => 4]);
         $mform->setType('sortorder', PARAM_INT);
         $mform->setDefault('sortorder', 0);
+        $mform->addHelpButton('sortorder', 'sortorder', 'confcheckin');
 
         $mform->addElement('advcheckbox', 'visible', get_string('visible', 'confcheckin'));
         $mform->addHelpButton('visible', 'visible', 'confcheckin');
         $mform->setDefault('visible', 1);
+
+        // Badge marker (MoodleMoot 2027 spec item 4): printed by this type's own
+        // ticket_symbol_<id> placeholder on the PDFs of people who hold this type.
+        $mform->addElement('header', 'markerheader', get_string('markerheader', 'confcheckin'));
+        $mform->addHelpButton('markerheader', 'markerheader', 'confcheckin');
+        $mform->setExpanded('markerheader', true);
+
+        $mform->addElement('text', 'markertext', get_string('markertext', 'confcheckin'), ['size' => 12]);
+        $mform->setType('markertext', PARAM_TEXT);
+        $mform->addRule(
+            'markertext',
+            get_string('maximumchars', '', marker::MAXTEXTLENGTH),
+            'maxlength',
+            marker::MAXTEXTLENGTH,
+            'client'
+        );
+        $mform->addHelpButton('markertext', 'markertext', 'confcheckin');
+
+        $mform->addElement(
+            'filemanager',
+            'markerimage_filemanager',
+            get_string('markerimage', 'confcheckin'),
+            null,
+            marker::filemanager_options()
+        );
+        $mform->addHelpButton('markerimage_filemanager', 'markerimage', 'confcheckin');
 
         $mform->addElement('header', 'autograntheader', get_string('autogrant', 'confcheckin'));
         $mform->addHelpButton('autograntheader', 'autogrant', 'confcheckin');
@@ -211,6 +240,10 @@ class tickettype_form extends \moodleform {
         $capacity = trim((string) ($data['capacity'] ?? ''));
         if ($capacity !== '' && (!ctype_digit($capacity) || (int) $capacity < 1)) {
             $errors['capacity'] = get_string('error:invalidcapacity', 'confcheckin');
+        }
+
+        if (\core_text::strlen(trim((string) ($data['markertext'] ?? ''))) > marker::MAXTEXTLENGTH) {
+            $errors['markertext'] = get_string('maximumchars', '', marker::MAXTEXTLENGTH);
         }
 
         $maxperuser = trim((string) ($data['maxperuser'] ?? ''));

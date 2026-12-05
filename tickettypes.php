@@ -28,9 +28,12 @@
 
 require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
+require_once($CFG->libdir . '/filelib.php');
 
 use mod_confcheckin\form\tickettype_form;
 use mod_confcheckin\local\instance_helper;
+use mod_confcheckin\local\marker;
+use mod_confcheckin\local\placeholder;
 use mod_confcheckin\local\ticket_service;
 
 $id = required_param('id', PARAM_INT);
@@ -84,6 +87,7 @@ if ($deleteid) {
     // error:invalidtickettype message (FABLE.md review, 2026-07-09).
     $DB->delete_records('confcheckin_promocode', ['tickettypeid' => $deleteid, 'confcheckin' => $confcheckin->id]);
     $DB->delete_records('confcheckin_tickettype', ['id' => $deleteid, 'confcheckin' => $confcheckin->id]);
+    marker::delete_image($context, (int) $deleteid);
     redirect(
         $pageurl,
         get_string('tickettypedeleted', 'confcheckin'),
@@ -105,8 +109,23 @@ $tickettypeform = new tickettype_form($pageurl, [
     'enroloptions' => confcheckin_enrol_options((int) $course->id),
 ]);
 
+// Marker image draft area (MoodleMoot 2027 spec item 4): prepared for a new type
+// too, so an image uploaded before a validation error is kept on the re-shown form.
+$markerdraftitemid = file_get_submitted_draft_itemid('markerimage_filemanager');
+file_prepare_draft_area(
+    $markerdraftitemid,
+    $context->id,
+    'mod_confcheckin',
+    marker::FILEAREA,
+    $edittickettype ? (int) $edittickettype->id : null,
+    marker::filemanager_options()
+);
+$tickettypeform->set_data((object) ['markerimage_filemanager' => $markerdraftitemid]);
+
 if ($edittickettype) {
     $tickettypeform->set_data((object) [
+        'markertext'    => $edittickettype->markertext ?? '',
+        'markerimage_filemanager' => $markerdraftitemid,
         'tickettypeid'  => $edittickettype->id,
         'name'          => $edittickettype->name,
         'price'         => $edittickettype->price,
@@ -187,6 +206,7 @@ if ($tickettypeform->is_cancelled()) {
         'eligibilitygroupid'  => $eligibilitygroupid,
         'eligibilityenrolid'  => $eligibilityenrolid,
         'addtogroupid'        => $addtogroupid,
+        'markertext'          => trim((string) ($formdata->markertext ?? '')) !== '' ? trim((string) $formdata->markertext) : null,
         'timemodified'        => time(),
     ];
 
@@ -204,6 +224,15 @@ if ($tickettypeform->is_cancelled()) {
         $record->soldcount = 0;
         $tickettypeid = $DB->insert_record('confcheckin_tickettype', $record);
     }
+
+    file_save_draft_area_files(
+        $formdata->markerimage_filemanager,
+        $context->id,
+        'mod_confcheckin',
+        marker::FILEAREA,
+        (int) $tickettypeid,
+        marker::filemanager_options()
+    );
 
     // Retroactively grant to CURRENT group members/enrolled users -- without this,
     // only someone who joins/enrols AFTER this save would ever receive a ticket via
@@ -250,6 +279,7 @@ if ($tickettypes) {
         get_string('autogrant', 'confcheckin'),
         get_string('eligibilityheader', 'confcheckin'),
         get_string('addtogroupheader', 'confcheckin'),
+        get_string('markerheader', 'confcheckin'),
         '',
     ];
     $table->attributes['class'] = 'generaltable';
@@ -346,6 +376,7 @@ if ($tickettypes) {
             $autograntlabel,
             $eligibilitylabel,
             $addtogrouplabel,
+            confcheckin_marker_cell($context, $tickettype),
             $editlink . ' ' . $deletelink,
         ];
     }
@@ -363,3 +394,37 @@ echo $OUTPUT->heading(
 $tickettypeform->display();
 
 echo $OUTPUT->footer();
+
+/**
+ * The "Badge marker" cell of the ticket type table: the marker image (served by
+ * confcheckin_pluginfile()), the marker text and the placeholder that prints them.
+ *
+ * @param context_module $context The activity's module context
+ * @param stdClass $tickettype The confcheckin_tickettype record
+ * @return string HTML
+ */
+function confcheckin_marker_cell(context_module $context, stdClass $tickettype): string {
+    $parts = [];
+    $file = marker::get_image_file($context, (int) $tickettype->id);
+    if ($file) {
+        $url = moodle_url::make_pluginfile_url(
+            $context->id,
+            'mod_confcheckin',
+            marker::FILEAREA,
+            (int) $tickettype->id,
+            $file->get_filepath(),
+            $file->get_filename()
+        );
+        $parts[] = html_writer::empty_tag('img', [
+            'src'   => $url->out(false),
+            'alt'   => get_string('markerimage', 'confcheckin'),
+            'class' => 'mod_confcheckin-marker-preview',
+        ]);
+    }
+    if (trim((string) ($tickettype->markertext ?? '')) !== '') {
+        $parts[] = html_writer::span(s($tickettype->markertext), 'mod_confcheckin-marker-text');
+    }
+    $parts[] = html_writer::tag('code', s(placeholder::wrap(marker::placeholder_name((int) $tickettype->id))));
+
+    return implode(' ', $parts);
+}

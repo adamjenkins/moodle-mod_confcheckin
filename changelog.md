@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `confcheckin_tickettype.markertext` (char 32, nullable) and the `marker` file area (itemid =
+  ticket type id); upgrade step 2026120500. `$plugin->version` 2026111001 -> 2026120500;
+  `release` unchanged.
+- `\mod_confcheckin\local\marker`: marker image lookup (PNG/JPEG/GIF at `/`; no size cap of its own, the site upload limit applies), the
+  `ticket_symbol_<id>` placeholders (`build_placeholders()`, merged into
+  `placeholder::build_context()`), request-cached data: URIs.
+- `ticket_service::get_badge_ticket()` / `get_badge_tickets()`: one badge ticket per holder, the
+  first by ticket type `sortorder`, type id, ticket id.
+- `confcheckin_pluginfile()` serving marker images to ticket type managers.
+- Ticket type form: Badge marker section (text, image), help on Display order.
+
+### Changed
+
+- `badges.php?type=badge` zips one badge per person; `badge.php?type=badge` prints the holder's
+  badge ticket whatever ticket id it is given; "Your tickets" offers the badge on that ticket only.
+- Privacy export names each ticket type held (`tickettype`) beside `tickettypeid`.
+- Backup/restore carries `markertext` and the marker images; deleting a ticket type deletes its
+  marker image.
+
 ## [0.1.4] - 2026-11-10
 
 ### Added

@@ -31,7 +31,10 @@ use core_privacy\local\request\writer;
  * tables: confcheckin_ticket.userid (the ticket holder) and
  * confcheckin_checkin.scannedby (the staff member who performed a scan).
  * confcheckin_tickettype, confcheckin_template and confcheckin_promocode
- * hold only instance configuration, never personal data.
+ * hold only instance configuration, never personal data; so do ticket type markers
+ * (markertext and the 'marker' image file area, 2026-12-05). Which ticket types a
+ * person holds is personal data: it is the set of their confcheckin_ticket rows, all
+ * exported (with each type's name) and deleted below, however many types they hold.
  *
  * Phase 4.3 implemented the six request-side methods for real for
  * confcheckin_ticket, now that ticket issuance gives confcheckin_ticket.userid
@@ -361,11 +364,22 @@ class provider implements
             if ($tickets) {
                 $writecontextdataonce();
 
+                // Which ticket types this person holds, by name as well as id: a person
+                // may hold several (e.g. Conference and Banquet, MoodleMoot 2027 spec item 4).
+                $tickettypenames = $DB->get_records_menu(
+                    'confcheckin_tickettype',
+                    ['confcheckin' => $cm->instance],
+                    '',
+                    'id, name'
+                );
                 $exportdata = [];
                 foreach ($tickets as $ticket) {
                     $checkin = $DB->get_record('confcheckin_checkin', ['ticketid' => $ticket->id]);
                     $exportdata[] = (object) [
                         'tickettypeid' => $ticket->tickettypeid,
+                        'tickettype'   => isset($tickettypenames[$ticket->tickettypeid])
+                            ? format_string($tickettypenames[$ticket->tickettypeid], true, ['context' => $context])
+                            : null,
                         'origin'       => $ticket->origin,
                         'qrtoken'      => $ticket->qrtoken,
                         'timecreated'  => \core_privacy\local\request\transform::datetime($ticket->timecreated),

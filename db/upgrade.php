@@ -203,5 +203,18 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026071001, 'confcheckin');
     }
 
+    if ($oldversion < 2026120500) {
+        // Ticket type markers (MoodleMoot 2027 spec item 4): a short text code a
+        // badge prints through the type's own ticket_symbol_<id> placeholder. The
+        // marker image needs no column (it is a file in the 'marker' area).
+        $table = new xmldb_table('confcheckin_tickettype');
+        $field = new xmldb_field('markertext', XMLDB_TYPE_CHAR, '32', null, null, null, null, 'addtogroupid');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        upgrade_mod_savepoint(true, 2026120500, 'confcheckin');
+    }
+
     return true;
 }

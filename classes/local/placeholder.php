@@ -127,6 +127,10 @@ class placeholder {
      * tickettypes.php's Manage page uses -- so it renders correctly for free
      * tickets and respects the ticket type's own currency.
      *
+     * 'ticket_symbol_<ticket type id>' (2026-12-05, MoodleMoot 2027 spec item 4) is one
+     * placeholder per ticket type of this activity -- see marker::build_placeholders().
+     * It depends on every ticket the HOLDER holds here, not only on $ticket.
+     *
      * @param \stdClass $confcheckin The confcheckin instance record
      * @param \stdClass $tickettype The confcheckin_tickettype record
      * @param \stdClass $ticket The confcheckin_ticket record
@@ -172,6 +176,12 @@ class placeholder {
         $context['presentationinfo'] = $submissions
             ? self::render_presentationinfo($submissions, (int) $confcheckin->id, $templatetype)
             : '';
+
+        // One ticket_symbol_<id> per ticket type of this activity (MoodleMoot 2027 spec
+        // item 4): the type's marker if this holder holds that type, '' otherwise.
+        // Added last so a type can never shadow a built-in name (the prefix already
+        // keeps them apart). Values are HTML built by marker::render(), text escaped.
+        $context += marker::build_placeholders($confcheckin, (int) $user->id);
 
         return $context;
     }

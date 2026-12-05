@@ -138,8 +138,11 @@ if ($mytickets) {
         '',
     ];
     $mytable->attributes['class'] = 'generaltable';
+    // One badge per person (MoodleMoot 2027 spec item 4): only the badge ticket's row
+    // offers it; the badge shows the other tickets' markers.
+    $mybadgeticket = ticket_service::get_badge_ticket((int) $confcheckin->id, (int) $USER->id);
     foreach ($mytickets as $ticket) {
-        $downloadtypes = ['badge', 'ticket'];
+        $downloadtypes = ($mybadgeticket && (int) $mybadgeticket->id === (int) $ticket->id) ? ['badge', 'ticket'] : ['ticket'];
         if ($ticket->origin === 'purchase') {
             // No receipt for free/promo tickets -- Phase 4.3 decision, see badge.php.
             $downloadtypes[] = 'receipt';
