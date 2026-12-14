@@ -1121,4 +1121,53 @@ final class ticket_service_test extends advanced_testcase {
         $tickets = ticket_service::get_download_tickets($confcheckin, 'ticket', $cm, (int) $editor->id);
         $this->assertCount(2, $tickets);
     }
+
+    /**
+     * sort_tickets_by_holder() orders by last name then first name, or the other way
+     * round, reading the phonetic name where the profile has one, with ties in ticket id
+     * order (the one-PDF badge download, 2026-12-14).
+     */
+    public function test_sort_tickets_by_holder(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $confcheckinid = $this->create_confcheckin();
+        $tickettypeid = $this->create_tickettype($confcheckinid, ['maxperuser' => null]);
+        $people = [
+            'sato'    => ['firstname' => 'Hanako', 'lastname' => 'Sato'],
+            // Kanji last name read "Abe": sorts first by its phonetic reading.
+            'abe'     => ['firstname' => 'Taro', 'lastname' => '阿部', 'lastnamephonetic' => 'Abe'],
+            'brown'   => ['firstname' => 'Zoe', 'lastname' => 'Brown'],
+            'brownal' => ['firstname' => 'Al', 'lastname' => 'brown'],
+        ];
+        // The data generator fills random phonetic names when none are given.
+        foreach ($people as $key => $fields) {
+            $people[$key] += ['firstnamephonetic' => '', 'lastnamephonetic' => ''];
+        }
+        $ticketids = [];
+        foreach ($people as $key => $fields) {
+            $user = $this->getDataGenerator()->create_user($fields);
+            $ticketids[$key] = (int) ticket_service::issue_free_ticket($confcheckinid, $tickettypeid, (int) $user->id)->id;
+        }
+        // A second ticket for Sato: a tie, kept in ticket id order.
+        $satouser = $DB->get_field('confcheckin_ticket', 'userid', ['id' => $ticketids['sato']]);
+        $ticketids['sato2'] = (int) ticket_service::issue_free_ticket($confcheckinid, $tickettypeid, (int) $satouser)->id;
+
+        // Shuffled input, to show the order comes from the names.
+        $tickets = $DB->get_records('confcheckin_ticket', ['confcheckin' => $confcheckinid], 'id DESC');
+
+        $bylast = array_map('intval', array_keys(ticket_service::sort_tickets_by_holder($tickets, 'lastname')));
+        $this->assertSame(
+            [$ticketids['abe'], $ticketids['brownal'], $ticketids['brown'], $ticketids['sato'], $ticketids['sato2']],
+            $bylast
+        );
+
+        $byfirst = array_map('intval', array_keys(ticket_service::sort_tickets_by_holder($tickets, 'firstname')));
+        $this->assertSame(
+            [$ticketids['brownal'], $ticketids['sato'], $ticketids['sato2'], $ticketids['abe'], $ticketids['brown']],
+            $byfirst
+        );
+
+        $this->assertSame([], ticket_service::sort_tickets_by_holder([], 'lastname'));
+    }
 }

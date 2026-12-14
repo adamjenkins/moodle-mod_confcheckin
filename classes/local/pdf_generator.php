@@ -41,6 +41,31 @@ class pdf_generator {
     private const MAX_REMOTE_IMAGE_BYTES = 5 * 1024 * 1024;
 
     /**
+     * @var array<string, array{0: int, 1: int, 2: int}> Page sizes a template can print on (2026-12-14,
+     * for the MoodleMoot Japan 2027 badges): key => [width mm, height mm, default margin mm]. Width
+     * greater than height prints landscape. 'postcard' is the owner's 100 x 150 mm badge size (Japan
+     * Post's official postcard is 100 x 148 mm, which A6's 105 x 148 mm is closest to);
+     * 'businesscard' is the Japanese meishi size, 91 x 55 mm.
+     */
+    public const PAGE_SIZES = [
+        'postcard'     => [100, 150, 6],
+        'a6'           => [105, 148, 6],
+        'a4'           => [210, 297, 15],
+        'businesscard' => [91, 55, 4],
+    ];
+
+    /** @var array<string, string> Page size of a template type that has no saved template yet. */
+    public const DEFAULT_PAGE_SIZES = [
+        'badge'       => 'postcard',
+        'ticket'      => 'a4',
+        'receipt'     => 'a4',
+        'certificate' => 'a4',
+    ];
+
+    /** @var string[] Orders the one-PDF download can print its pages in. */
+    public const SORT_ORDERS = ['lastname', 'firstname'];
+
+    /**
      * The built-in fallback content for a template type, used until an organiser
      * configures their own via templates.php. Deliberately simple: real visual
      * design is exactly what the TinyMCE editor lets an organiser customise.
@@ -127,6 +152,63 @@ class pdf_generator {
     }
 
     /**
+     * The page a template type prints on in one activity: the saved template's page size
+     * and margin, or, until one is saved, the type's default (DEFAULT_PAGE_SIZES) with that
+     * size's default margin. A saved template with no page size (none should be left after
+     * the 2026121400 upgrade) prints on A4, as every template did before page sizes.
+     *
+     * @param int $confcheckinid The confcheckin instance id
+     * @param string $templatetype One of self::VALID_TYPES
+     * @return array{pagesize: string, width: int, height: int, margin: int}
+     */
+    public static function get_page_setup(int $confcheckinid, string $templatetype): array {
+        global $DB;
+
+        $template = $DB->get_record(
+            'confcheckin_template',
+            ['confcheckin' => $confcheckinid, 'templatetype' => $templatetype],
+            'id, pagesize, pagemargin'
+        );
+        if ($template) {
+            $pagesize = (string) ($template->pagesize ?? '') !== '' ? (string) $template->pagesize : 'a4';
+        } else {
+            $pagesize = self::DEFAULT_PAGE_SIZES[$templatetype] ?? 'a4';
+        }
+        if (!isset(self::PAGE_SIZES[$pagesize])) {
+            $pagesize = 'a4';
+        }
+        [$width, $height, $defaultmargin] = self::PAGE_SIZES[$pagesize];
+        $margin = ($template && $template->pagemargin !== null)
+            ? self::clamp_margin($pagesize, (int) $template->pagemargin)
+            : $defaultmargin;
+
+        return ['pagesize' => $pagesize, 'width' => $width, 'height' => $height, 'margin' => $margin];
+    }
+
+    /**
+     * The largest margin a page size allows, in mm: under a third of its shorter side, so
+     * some of the page is always left to print on.
+     *
+     * @param string $pagesize A key of self::PAGE_SIZES
+     * @return int
+     */
+    public static function max_margin(string $pagesize): int {
+        [$width, $height] = self::PAGE_SIZES[$pagesize] ?? self::PAGE_SIZES['a4'];
+        return intdiv(min($width, $height), 3);
+    }
+
+    /**
+     * A margin brought into 0..max_margin($pagesize).
+     *
+     * @param string $pagesize A key of self::PAGE_SIZES
+     * @param int $margin Margin in mm
+     * @return int
+     */
+    public static function clamp_margin(string $pagesize, int $margin): int {
+        return max(0, min($margin, self::max_margin($pagesize)));
+    }
+
+    /**
      * Builds a rendered PDF for one ticket, ready for the caller to Output() however
      * it needs (direct download, ZIP bundling, or inline display).
      *
@@ -145,6 +227,52 @@ class pdf_generator {
         \stdClass $user,
         string $templatetype
     ): \pdf {
+        $pdf = self::new_document($confcheckin, $templatetype);
+        self::add_ticket_page($pdf, $confcheckin, $tickettype, $ticket, $user, $templatetype);
+
+        return $pdf;
+    }
+
+    /**
+     * Builds one PDF holding every ticket's page, in order (the "all badges in one PDF"
+     * download, 2026-12-14). A ticket whose type or holder no longer exists is skipped,
+     * as in the ZIP download. The caller has already checked the capability and filtered
+     * the tickets to the holders the viewer may reach (ticket_service::get_download_tickets()).
+     *
+     * @param \stdClass $confcheckin The confcheckin instance record
+     * @param \stdClass[] $tickets Tickets of $confcheckin, in print order
+     * @param string $templatetype One of self::VALID_TYPES
+     * @return \pdf|null Null when no ticket could be printed
+     */
+    public static function build_combined(\stdClass $confcheckin, array $tickets, string $templatetype): ?\pdf {
+        global $DB;
+
+        $pdf = self::new_document($confcheckin, $templatetype);
+        $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id]);
+        $added = 0;
+        foreach ($tickets as $ticket) {
+            $tickettype = $tickettypes[$ticket->tickettypeid] ?? null;
+            $holder = $tickettype ? \core_user::get_user((int) $ticket->userid) : null;
+            if (!$tickettype || !$holder || $holder->deleted || (int) $ticket->confcheckin !== (int) $confcheckin->id) {
+                continue;
+            }
+            self::add_ticket_page($pdf, $confcheckin, $tickettype, $ticket, $holder, $templatetype);
+            $added++;
+        }
+
+        return $added ? $pdf : null;
+    }
+
+    /**
+     * A new, empty PDF for a template type: its page size and margins, metadata, and the
+     * bundled Japanese font in regular and bold.
+     *
+     * @param \stdClass $confcheckin The confcheckin instance record
+     * @param string $templatetype One of self::VALID_TYPES
+     * @return \pdf
+     * @throws \coding_exception if $templatetype is not one of self::VALID_TYPES
+     */
+    public static function new_document(\stdClass $confcheckin, string $templatetype): \pdf {
         global $CFG;
 
         if (!in_array($templatetype, self::VALID_TYPES, true)) {
@@ -153,18 +281,18 @@ class pdf_generator {
 
         require_once($CFG->libdir . '/pdflib.php');
 
-        $content = self::get_template_content((int) $confcheckin->id, $templatetype);
-        $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $user, $templatetype);
-        $html = self::inline_images(placeholder::render($content, $context));
+        $setup = self::get_page_setup((int) $confcheckin->id, $templatetype);
+        $orientation = $setup['width'] > $setup['height'] ? 'L' : 'P';
 
         // Use pdf_document, not \pdf: it stops TCPDF reading any URL or server file the
         // template HTML names (see its class docblock).
-        $pdf = new pdf_document();
+        $pdf = new pdf_document($orientation, 'mm', [$setup['width'], $setup['height']]);
         $pdf->SetPrintHeader(false);
         $pdf->SetPrintFooter(false);
         $pdf->SetCreator('Moodle mod_confcheckin');
         $pdf->SetTitle(format_string($confcheckin->name) . ' - ' . get_string($templatetype, 'confcheckin'));
-        $pdf->SetMargins(15, 15, 15);
+        $pdf->SetMargins($setup['margin'], $setup['margin'], $setup['margin']);
+        $pdf->SetAutoPageBreak(true, $setup['margin']);
 
         // Without this, TCPDF falls back to its own default (Latin-only Helvetica),
         // which has no CJK glyph coverage -- every template with Japanese content
@@ -175,25 +303,44 @@ class pdf_generator {
         // convention as amd/src/scanner.js's vendored jsQR) -- see
         // thirdparty/notosansjp/README.md and thirdpartylibs.xml.
         //
-        // Registered under all four styles, all pointing at the same (Regular-only)
-        // font file: only one weight was bundled, so writeHTML() rendering a <strong>/
-        // <h2>/etc. (which requests the Bold style) would otherwise fail outright --
-        // TCPDF has no fallback when a requested style's font file can't be found, it
-        // throws. Reusing the Regular outlines for B/I/BI means bold/italic markup
-        // renders as plain weight rather than true bold/italic, which is an accepted
-        // tradeoff for a single-weight bundled font (the same one TCPDF's own
-        // documentation describes for exactly this situation).
-        $fontfile = $CFG->dirroot . '/mod/confcheckin/thirdparty/notosansjp/notosansjp.php';
-        $pdf->AddFont('notosansjp', '', $fontfile);
-        $pdf->AddFont('notosansjp', 'B', $fontfile);
-        $pdf->AddFont('notosansjp', 'I', $fontfile);
-        $pdf->AddFont('notosansjp', 'BI', $fontfile);
+        // Regular and Bold weights are bundled (Bold since 2026-12-14), so <strong>, <b>
+        // and headings print truly bold. There is no italic weight: I and BI reuse the
+        // upright files, because TCPDF throws when a requested style has no font file.
+        $fontdir = $CFG->dirroot . '/mod/confcheckin/thirdparty/notosansjp/';
+        $pdf->AddFont('notosansjp', '', $fontdir . 'notosansjp.php');
+        $pdf->AddFont('notosansjp', 'B', $fontdir . 'notosansjpb.php');
+        $pdf->AddFont('notosansjp', 'I', $fontdir . 'notosansjp.php');
+        $pdf->AddFont('notosansjp', 'BI', $fontdir . 'notosansjpb.php');
         $pdf->SetFont('notosansjp', '');
+
+        return $pdf;
+    }
+
+    /**
+     * Adds one ticket's rendered template as a new page of $pdf.
+     *
+     * @param \pdf $pdf A document from new_document() for the same instance and type
+     * @param \stdClass $confcheckin The confcheckin instance record
+     * @param \stdClass $tickettype The confcheckin_tickettype record (must belong to $confcheckin)
+     * @param \stdClass $ticket The confcheckin_ticket record (must belong to $confcheckin)
+     * @param \stdClass $user The ticket holder's user record
+     * @param string $templatetype One of self::VALID_TYPES
+     * @return void
+     */
+    public static function add_ticket_page(
+        \pdf $pdf,
+        \stdClass $confcheckin,
+        \stdClass $tickettype,
+        \stdClass $ticket,
+        \stdClass $user,
+        string $templatetype
+    ): void {
+        $content = self::get_template_content((int) $confcheckin->id, $templatetype);
+        $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $user, $templatetype);
+        $html = self::inline_images(placeholder::render($content, $context));
 
         $pdf->AddPage();
         $pdf->writeHTML($html, true, false, true, false, '');
-
-        return $pdf;
     }
 
     /**
@@ -317,5 +464,16 @@ class pdf_generator {
      */
     public static function filename(\stdClass $confcheckin, string $templatetype, \stdClass $ticket): string {
         return clean_filename(format_string($confcheckin->name) . '-' . $templatetype . '-' . $ticket->id . '.pdf');
+    }
+
+    /**
+     * A safe filename for the one-PDF download of every ticket, e.g. "my-conf-badges.pdf".
+     *
+     * @param \stdClass $confcheckin The confcheckin instance record
+     * @param string $templatetype One of self::VALID_TYPES
+     * @return string
+     */
+    public static function combined_filename(\stdClass $confcheckin, string $templatetype): string {
+        return clean_filename(format_string($confcheckin->name) . '-' . $templatetype . 's.pdf');
     }
 }

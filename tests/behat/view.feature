@@ -26,6 +26,8 @@ Feature: The Conference check-in page offers each role its own actions
     And I should see "Manage promo codes"
     And I should see "Scan check-in"
     And I should see "Check-in report"
+    And I should see "Print all badges (one PDF, by last name)"
+    And I should see "Print all badges (one PDF, by first name)"
 
   Scenario: A student can get a ticket but sees none of the organiser's actions
     When I am on the "cc1" "Activity" page logged in as "student1"
@@ -33,3 +35,24 @@ Feature: The Conference check-in page offers each role its own actions
     And I should not see "Manage ticket types"
     And I should not see "Scan check-in"
     And I should not see "Check-in report"
+    And I should not see "Print all badges (one PDF, by last name)"
+
+  Scenario: A teacher sets a template's page size and margin
+    Given I am on the "cc1" "Activity" page logged in as "teacher1"
+    And I follow "Manage badge/ticket/receipt/certificate templates"
+    Then the field "Page size" matches value "Postcard, 100 × 150 mm (portrait)"
+    And the field "Page margin (mm)" matches value "6"
+    And I should see "[[affiliation]]"
+    When I set the following fields to these values:
+      | Page size        | Business card, 91 × 55 mm (landscape) |
+      | Page margin (mm) | 19                                    |
+    And I press "Save changes"
+    Then I should see "Enter a margin from 0 to 18 mm for this page size."
+    When I set the field "Page margin (mm)" to "4"
+    And I press "Save changes"
+    Then I should see "Template saved."
+    And the field "Page size" matches value "Business card, 91 × 55 mm (landscape)"
+    And the field "Page margin (mm)" matches value "4"
+    And I follow "Certificate"
+    And the field "Page size" matches value "A4, 210 × 297 mm (portrait)"
+    And the field "Page margin (mm)" matches value "15"

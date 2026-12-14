@@ -754,6 +754,61 @@ class ticket_service {
     }
 
     /**
+     * Sorts tickets by their holders' names, for printing (the one-PDF download, 2026-12-14).
+     *
+     * 'lastname' sorts by last name, then first name; 'firstname' the other way round. Each
+     * name is read as its phonetic form when the profile has one (lastnamephonetic,
+     * firstnamephonetic), so Japanese names written in kanji sort by their reading (the
+     * kana a Japanese site keeps there) and not by kanji code point. Names compare with
+     * the current language's ICU collation (\Collator); ties keep ticket id order.
+     *
+     * @param \stdClass[] $tickets confcheckin_ticket records, keyed by id
+     * @param string $order One of pdf_generator::SORT_ORDERS
+     * @return \stdClass[] The same tickets, keyed by id, in the new order
+     */
+    public static function sort_tickets_by_holder(array $tickets, string $order): array {
+        global $DB;
+
+        if (!$tickets) {
+            return [];
+        }
+        $userids = array_unique(array_map(static fn (\stdClass $ticket): int => (int) $ticket->userid, $tickets));
+        $users = $DB->get_records_list(
+            'user',
+            'id',
+            $userids,
+            '',
+            'id, firstname, lastname, firstnamephonetic, lastnamephonetic'
+        );
+
+        $names = [];
+        foreach ($tickets as $ticketid => $ticket) {
+            $user = $users[$ticket->userid] ?? null;
+            $last = $user ? trim((string) ($user->lastnamephonetic ?: $user->lastname)) : '';
+            $first = $user ? trim((string) ($user->firstnamephonetic ?: $user->firstname)) : '';
+            $names[$ticketid] = $order === 'firstname' ? [$first, $last] : [$last, $first];
+        }
+
+        // Compared field by field: a joined key would not do, as ICU collation ignores
+        // control characters, so a separator could not keep the fields apart.
+        $locale = explode('.', (string) get_string('locale', 'langconfig'))[0];
+        $collator = new \Collator($locale !== '' ? $locale : 'root');
+        // Letter case alone does not order two names; the next field does.
+        $collator->setStrength(\Collator::SECONDARY);
+        uksort($tickets, static function ($a, $b) use ($names, $collator): int {
+            foreach ([0, 1] as $field) {
+                $cmp = (int) $collator->compare($names[$a][$field], $names[$b][$field]);
+                if ($cmp !== 0) {
+                    return $cmp;
+                }
+            }
+            return (int) $a <=> (int) $b;
+        });
+
+        return $tickets;
+    }
+
+    /**
      * Shared query for get_badge_ticket()/get_badge_tickets(): the first ticket per
      * user in ticket type order.
      *

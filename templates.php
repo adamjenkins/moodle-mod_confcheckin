@@ -64,6 +64,9 @@ $existing = $DB->get_record('confcheckin_template', [
     'templatetype' => $templatetype,
 ]);
 
+// What the PDFs print on now: the saved page, or this type's default until one is saved.
+$pagesetup = pdf_generator::get_page_setup((int) $confcheckin->id, $templatetype);
+
 $form = new template_form($pageurl, ['templatetype' => $templatetype, 'context' => $context]);
 
 $form->set_data((object) [
@@ -73,6 +76,8 @@ $form->set_data((object) [
         'format' => $existing->contentformat ?? FORMAT_HTML,
     ],
     'presentationinfoformat' => $existing->presentationinfoformat ?? '',
+    'pagesize'               => $pagesetup['pagesize'],
+    'pagemargin'             => $pagesetup['margin'],
 ]);
 
 if ($form->is_cancelled()) {
@@ -85,6 +90,8 @@ if ($form->is_cancelled()) {
         'content'                => $data->content['text'],
         'contentformat'          => $data->content['format'],
         'presentationinfoformat' => $data->presentationinfoformat,
+        'pagesize'               => $data->pagesize,
+        'pagemargin'             => pdf_generator::clamp_margin($data->pagesize, (int) $data->pagemargin),
         'timemodified'           => $now,
     ];
 
@@ -125,8 +132,8 @@ echo html_writer::tag('p', implode(' | ', $tablinks));
 // Built from placeholder::wrap() rather than a fixed lang string, so this always
 // shows whichever delimiter pair is CURRENTLY configured (see settings.php).
 $placeholdernames = [
-    'fullname', 'email', 'tickettype', 'cost', 'confcheckinname', 'coursefullname', 'courseshortname',
-    'origin', 'qrtoken', 'qrcode',
+    'fullname', 'affiliation', 'institution', 'department', 'email', 'tickettype', 'cost', 'confcheckinname',
+    'coursefullname', 'courseshortname', 'origin', 'qrtoken', 'qrcode',
 ];
 // Escaped: the delimiters are an admin setting, and this notification is HTML.
 $wrapescaped = static fn (string $name): string => s(placeholder::wrap($name));

@@ -13,10 +13,10 @@
     <customised>true</customised>
   </library>
   <library>
-    <location>thirdparty/notosansjp/notosansjp.php</location>
+    <location>thirdparty/notosansjp</location>
     <name>Noto Sans JP</name>
-    <description>TCPDF-embedded-font conversion of Noto Sans JP Regular, used by classes/local/pdf_generator.php so Japanese (and other non-Latin-script) template content renders correctly on generated PDFs instead of as mojibake. See thirdparty/notosansjp/README.md for the full sourcing/conversion process.</description>
-    <version>Regular (wght=400 static instance)</version>
+    <description>TCPDF-embedded-font conversions of Noto Sans JP Regular (notosansjp.*) and Bold (notosansjpb.*), used by classes/local/pdf_generator.php so Japanese (and other non-Latin-script) template content renders correctly on generated PDFs, with true bold for strong, b and heading markup. See thirdparty/notosansjp/README.md for the full sourcing/conversion process.</description>
+    <version>Regular (wght=400) and Bold (wght=700) static instances</version>
     <license>OFL-1.1</license>
     <repository>https://github.com/google/fonts/tree/main/ofl/notosansjp</repository>
     <copyrights>

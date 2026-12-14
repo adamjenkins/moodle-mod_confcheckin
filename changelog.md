@@ -1,5 +1,48 @@
 # Changelog
 
+## [Unreleased]
+
+`$plugin->version` 2026120600 -> 2026121400 (schema change: two columns on
+`confcheckin_template`); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
+2026-12-14: "the badges are going to be Japanese postcard style size. That means 100
+millimeters wide by 150 millimeters tall ... Affiliation on the badge would definitely be a
+plus ... Bold would probably be better ... Definitely need the ability to print all the badges
+at once").
+
+### Added
+
+- Page size and margin per template: `confcheckin_template.pagesize` and `.pagemargin`, set on
+  the templates page. Sizes (`pdf_generator::PAGE_SIZES`): postcard 100 × 150 mm portrait, A6
+  105 × 148 mm, A4 210 × 297 mm, business card 91 × 55 mm landscape. A badge template not yet
+  saved prints on the postcard; the other types on A4. The upgrade step gives every template
+  already saved A4 with a 15 mm margin, what it printed on before, and a backup made before
+  this restores the same way. The margin is limited to a third of the page's shorter side.
+- `[[affiliation]]`: the holder's profile institution, followed by the department when that is
+  set too (joined by the new `affiliationformat` string, "institution, department").
+  `[[institution]]` and `[[department]]` print each alone. All three are escaped like
+  `[[fullname]]` and listed on the templates page.
+- Bold: Noto Sans JP Bold (wght=700, SIL Open Font License 1.1, same source and conversion as
+  the Regular) in `thirdparty/notosansjp/notosansjpb.*`, registered as the B and BI styles, so
+  `<strong>`, `<b>` and headings print truly bold. `thirdpartylibs.xml` now names the whole
+  `thirdparty/notosansjp` folder.
+- Every badge in one PDF, a page each, for printing: `badges.php?format=pdf`, with
+  `sort=lastname` (the default) or `sort=firstname`, linked from the activity page as "Print
+  all badges (one PDF, by last name)" and "... by first name". The same capability
+  (`mod/confcheckin:downloadbadges`), sesskey and separate-groups filtering as the ZIP. Names
+  sort by their phonetic form where the profile has one (`lastnamephonetic`,
+  `firstnamephonetic`), with the language's collation; ties in ticket order.
+  `pdf_generator::new_document()`, `add_ticket_page()`, `build_combined()`,
+  `combined_filename()`; `ticket_service::sort_tickets_by_holder()`.
+
+### Fixed
+
+- Restore left the ticket type ids in a template's `[[ticket_symbol_<id>]]` placeholders
+  pointing at the original activity's ticket types, so after a backup and restore the badge
+  markers printed nothing. `restore_confcheckin_activity_structure_step::remap_template_ticket_symbols()`
+  rewrites them to the restored types' ids. Test:
+  `restore_confcheckin_test::test_template_ticket_symbol_placeholders_are_remapped`, which
+  failed on the unfixed code with the old ids left in the restored template.
+
 ## [0.1.7] - 2026-12-06
 
 `$plugin->version` 2026120502 -> 2026120600 (no schema change), `release` 0.1.6 -> 0.1.7.

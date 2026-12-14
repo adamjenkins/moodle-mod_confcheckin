@@ -216,5 +216,26 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120500, 'confcheckin');
     }
 
+    if ($oldversion < 2026121400) {
+        // Page size and margin per template (MoodleMoot 2027 badges, 2026-12-14). A new
+        // template defaults to its type's page size (a badge: a 100 x 150 mm postcard),
+        // but every template an organiser already saved keeps the A4 page and 15 mm
+        // margin it has always printed on, so no existing PDF changes unexpectedly.
+        $table = new xmldb_table('confcheckin_template');
+        $field = new xmldb_field('pagesize', XMLDB_TYPE_CHAR, '20', null, null, null, null, 'presentationinfoformat');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('pagemargin', XMLDB_TYPE_INTEGER, '4', null, null, null, null, 'pagesize');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        // Re-runnable: only rows not yet given a page size.
+        $DB->set_field_select('confcheckin_template', 'pagesize', 'a4', 'pagesize IS NULL');
+        $DB->set_field_select('confcheckin_template', 'pagemargin', 15, 'pagemargin IS NULL');
+
+        upgrade_mod_savepoint(true, 2026121400, 'confcheckin');
+    }
+
     return true;
 }

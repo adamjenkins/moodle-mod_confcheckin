@@ -85,6 +85,45 @@ class template_form extends \moodleform {
         $mform->setType('presentationinfoformat', PARAM_CLEANHTML);
         $mform->addHelpButton('presentationinfoformat', 'presentationinfoformat', 'confcheckin');
 
+        // Page size and margin of this template's PDFs (2026-12-14, MoodleMoot Japan 2027
+        // badges on 100 x 150 mm postcards). Defaults come from templates.php's set_data().
+        $pagesizes = [];
+        foreach (array_keys(\mod_confcheckin\local\pdf_generator::PAGE_SIZES) as $pagesize) {
+            $pagesizes[$pagesize] = get_string('pagesize:' . $pagesize, 'confcheckin');
+        }
+        $mform->addElement('select', 'pagesize', get_string('pagesize', 'confcheckin'), $pagesizes);
+        $mform->setType('pagesize', PARAM_ALPHANUMEXT);
+        $mform->addHelpButton('pagesize', 'pagesize', 'confcheckin');
+
+        $mform->addElement('text', 'pagemargin', get_string('pagemargin', 'confcheckin'), ['size' => 4]);
+        $mform->setType('pagemargin', PARAM_INT);
+        $mform->addRule('pagemargin', null, 'required', null, 'client');
+        $mform->addHelpButton('pagemargin', 'pagemargin', 'confcheckin');
+
         $this->add_action_buttons();
+    }
+
+    /**
+     * Checks the margin leaves room on the chosen page size.
+     *
+     * @param array $data Submitted data
+     * @param array $files Submitted files
+     * @return array Errors keyed by element name
+     */
+    public function validation($data, $files) {
+        $errors = parent::validation($data, $files);
+
+        $pagesize = (string) ($data['pagesize'] ?? '');
+        if (!isset(\mod_confcheckin\local\pdf_generator::PAGE_SIZES[$pagesize])) {
+            $errors['pagesize'] = get_string('required');
+            return $errors;
+        }
+        $max = \mod_confcheckin\local\pdf_generator::max_margin($pagesize);
+        $margin = $data['pagemargin'] ?? '';
+        if (!is_numeric($margin) || (int) $margin < 0 || (int) $margin > $max) {
+            $errors['pagemargin'] = get_string('error:pagemargin', 'confcheckin', $max);
+        }
+
+        return $errors;
     }
 }

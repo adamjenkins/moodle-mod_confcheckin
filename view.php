@@ -102,6 +102,15 @@ if (has_capability('mod/confcheckin:downloadbadges', $context)) {
             get_string('downloadall', 'confcheckin', get_string($type, 'confcheckin'))
         );
     }
+    // Every badge in one PDF, a page each, for printing (2026-12-14).
+    foreach (['lastname', 'firstname'] as $sort) {
+        $links[] = html_writer::link(
+            new moodle_url('/mod/confcheckin/badges.php', [
+                'id' => $cm->id, 'type' => 'badge', 'format' => 'pdf', 'sort' => $sort, 'sesskey' => sesskey(),
+            ]),
+            get_string('printallbadges' . $sort, 'confcheckin')
+        );
+    }
 }
 if (has_capability('mod/confcheckin:scancheckin', $context)) {
     $links[] = html_writer::link(

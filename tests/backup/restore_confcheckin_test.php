@@ -221,6 +221,70 @@ final class restore_confcheckin_test extends \restore_date_testcase {
     }
 
     /**
+     * A template's ticket_symbol_<id> placeholders name the RESTORED ticket types after a
+     * restore, so the markers still print (bug, 2026-12-14: the template kept the old
+     * ids, which name no ticket type of the restored activity, so the markers printed nothing).
+     */
+    public function test_template_ticket_symbol_placeholders_are_remapped(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $now = time();
+        $typeids = [];
+        foreach (['Conference' => 'C', 'Dinner' => 'DINNER'] as $name => $markertext) {
+            $typeids[$name] = (int) $DB->insert_record('confcheckin_tickettype', (object) [
+                'confcheckin'  => $confcheckin->id,
+                'name'         => $name,
+                'price'        => '0.00',
+                'currency'     => 'JPY',
+                'sortorder'    => count($typeids),
+                'visible'      => 1,
+                'soldcount'    => 0,
+                'markertext'   => $markertext,
+                'timecreated'  => $now,
+                'timemodified' => $now,
+            ]);
+        }
+        $DB->insert_record('confcheckin_template', (object) [
+            'confcheckin'   => $confcheckin->id,
+            'templatetype'  => 'badge',
+            'content'       => '<p>[[fullname]] [[ticket_symbol_' . $typeids['Dinner'] . ']]'
+                . ' [[ticket_symbol_' . $typeids['Conference'] . ']]</p>',
+            'contentformat' => FORMAT_HTML,
+            'timecreated'   => $now,
+            'timemodified'  => $now,
+        ]);
+        $attendee = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($attendee->id, $course->id);
+        \mod_confcheckin\local\ticket_service::issue_free_ticket(
+            (int) $confcheckin->id,
+            $typeids['Dinner'],
+            (int) $attendee->id
+        );
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $newconfcheckin = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
+        $newtypeids = $DB->get_records_menu('confcheckin_tickettype', ['confcheckin' => $newconfcheckin->id], '', 'name, id');
+        $newtemplate = $DB->get_record('confcheckin_template', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
+
+        $this->assertSame(
+            '<p>[[fullname]] [[ticket_symbol_' . $newtypeids['Dinner'] . ']]'
+                . ' [[ticket_symbol_' . $newtypeids['Conference'] . ']]</p>',
+            $newtemplate->content
+        );
+
+        // And the marker itself prints for the restored holder of the Dinner ticket.
+        $rendered = \mod_confcheckin\local\placeholder::render(
+            $newtemplate->content,
+            \mod_confcheckin\local\marker::build_placeholders($newconfcheckin, (int) $attendee->id)
+        );
+        // Only markers are in this context, so fullname prints '' and the Conference
+        // marker '' (the holder has no Conference ticket).
+        $this->assertSame('<p> DINNER </p>', $rendered);
+    }
+
+    /**
      * A same-site restore keeps a system-level payment account, which the restored
      * course can use (security audit 2026-10-28, F2).
      */
@@ -411,5 +475,32 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $this->assertStringNotContainsString('<script', $newtemplate->content);
         $this->assertStringNotContainsString('onerror', $newtemplate->content);
         $this->assertSame('<strong>{title}</strong>', $newtemplate->presentationinfoformat);
+    }
+
+    /**
+     * A template's page size and margin survive backup and restore (2026-12-14).
+     */
+    public function test_template_page_size_is_restored(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $now = time();
+        $DB->insert_record('confcheckin_template', (object) [
+            'confcheckin'   => $confcheckin->id,
+            'templatetype'  => 'badge',
+            'content'       => '<p>[[fullname]]</p>',
+            'contentformat' => FORMAT_HTML,
+            'pagesize'      => 'businesscard',
+            'pagemargin'    => 4,
+            'timecreated'   => $now,
+            'timemodified'  => $now,
+        ]);
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $newconfcheckin = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
+        $newtemplate = $DB->get_record('confcheckin_template', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
+        $this->assertSame('businesscard', $newtemplate->pagesize);
+        $this->assertSame(4, (int) $newtemplate->pagemargin);
     }
 }

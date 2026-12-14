@@ -15,9 +15,11 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Bulk badge/ticket/receipt/certificate PDF download (ZIP of every issued ticket
- * in this instance) for mod_confcheckin (Phase 4.4; certificate added Phase 4.5),
- * gated on mod/confcheckin:downloadbadges (RISK_PERSONAL -- see db/access.php).
+ * Bulk badge/ticket/receipt/certificate PDF download for mod_confcheckin (Phase 4.4;
+ * certificate added Phase 4.5), gated on mod/confcheckin:downloadbadges (RISK_PERSONAL --
+ * see db/access.php): a ZIP of one PDF per issued ticket (format=zip, the default), or
+ * one PDF with a page per ticket for printing (format=pdf, 2026-12-14), sorted by the
+ * holders' last names (sort=lastname, the default) or first names (sort=firstname).
  *
  * A deleted user's ticket is silently skipped (there is no profile data left to
  * render), rather than failing the whole download. A certificate bulk download
@@ -39,6 +41,8 @@ use mod_confcheckin\local\ticket_service;
 
 $id = required_param('id', PARAM_INT);
 $type = optional_param('type', 'badge', PARAM_ALPHA);
+$format = optional_param('format', 'zip', PARAM_ALPHA);
+$sort = optional_param('sort', 'lastname', PARAM_ALPHA);
 
 require_login();
 
@@ -51,12 +55,29 @@ require_sesskey();
 if (!in_array($type, ['badge', 'ticket', 'receipt', 'certificate'], true)) {
     throw new \moodle_exception('error:invalidtemplatetype', 'confcheckin');
 }
+if (!in_array($format, ['zip', 'pdf'], true) || !in_array($sort, pdf_generator::SORT_ORDERS, true)) {
+    throw new \moodle_exception('invalidparameter', 'debug');
+}
 
 $viewurl = new moodle_url('/mod/confcheckin/view.php', ['id' => $cm->id]);
 
 $tickets = ticket_service::get_download_tickets($confcheckin, $type, $cm, (int) $USER->id);
 if (!$tickets) {
     redirect($viewurl, get_string('notickets', 'confcheckin'), null, \core\output\notification::NOTIFY_INFO);
+}
+
+// Every holder's page is rendered in this one request.
+core_php_time_limit::raise();
+raise_memory_limit(MEMORY_EXTRA);
+
+if ($format === 'pdf') {
+    $tickets = ticket_service::sort_tickets_by_holder($tickets, $sort);
+    $pdf = pdf_generator::build_combined($confcheckin, $tickets, $type);
+    if (!$pdf) {
+        redirect($viewurl, get_string('notickets', 'confcheckin'), null, \core\output\notification::NOTIFY_INFO);
+    }
+    $pdf->Output(pdf_generator::combined_filename($confcheckin, $type), 'D');
+    die();
 }
 
 $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id]);

@@ -199,6 +199,17 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
             $data->presentationinfoformat = clean_text((string) $data->presentationinfoformat, FORMAT_HTML);
         }
 
+        // A backup made before page sizes existed printed on A4 with 15 mm margins: keep
+        // that. An unknown size or an out-of-range margin is brought back into range.
+        $pagesize = (string) ($data->pagesize ?? '');
+        $data->pagesize = $pagesize === '' ? 'a4' : $pagesize;
+        if (!isset(\mod_confcheckin\local\pdf_generator::PAGE_SIZES[$data->pagesize])) {
+            $data->pagesize = 'a4';
+        }
+        $data->pagemargin = isset($data->pagemargin) && $data->pagemargin !== ''
+            ? \mod_confcheckin\local\pdf_generator::clamp_margin($data->pagesize, (int) $data->pagemargin)
+            : ($pagesize === '' ? 15 : null);
+
         $DB->insert_record('confcheckin_template', $data);
     }
 
@@ -319,6 +330,38 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         // Marker images, itemid remapped through the ticket type mapping set in
         // process_confcheckin_tickettype() (MoodleMoot 2027 spec item 4).
         $this->add_related_files('mod_confcheckin', 'marker', 'confcheckin_tickettype');
+
+        $this->remap_template_ticket_symbols();
+    }
+
+    /**
+     * Rewrites the ticket type id in every ticket_symbol_<id> placeholder of this
+     * activity's restored templates to the restored ticket type's id (bug, 2026-12-14):
+     * the placeholder carries the id (marker::placeholder_name()), and restore gives
+     * every ticket type a new one, so left alone the markers printed nothing. Runs here,
+     * when every ticket type of this activity has its mapping. One pass, so an old id
+     * that equals another type's new id is never rewritten twice. An id with no mapping
+     * (a type not in the backup) is left as it was: it prints nothing, as before.
+     *
+     * @return void
+     */
+    protected function remap_template_ticket_symbols(): void {
+        global $DB;
+
+        $confcheckinid = $this->task->get_activityid();
+        // No \b: a site's delimiter may itself be word characters (placeholder::DELIMITER_PATTERN).
+        $pattern = '/(' . preg_quote(\mod_confcheckin\local\marker::PLACEHOLDER_PREFIX, '/') . ')(\d+)/';
+        $templates = $DB->get_records('confcheckin_template', ['confcheckin' => $confcheckinid], 'id', 'id, content');
+        foreach ($templates as $template) {
+            $content = (string) $template->content;
+            $remapped = preg_replace_callback($pattern, function (array $matches): string {
+                $newid = $this->get_mappingid('confcheckin_tickettype', (int) $matches[2]);
+                return $matches[1] . ($newid ? (int) $newid : $matches[2]);
+            }, $content);
+            if ($remapped !== null && $remapped !== $content) {
+                $DB->set_field('confcheckin_template', 'content', $remapped, ['id' => $template->id]);
+            }
+        }
     }
 
     /**

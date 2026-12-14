@@ -134,6 +134,10 @@ class placeholder {
      * tickettypes.php's Manage page uses -- so it renders correctly for free
      * tickets and respects the ticket type's own currency.
      *
+     * 'affiliation' (2026-12-14, MoodleMoot Japan 2027 badges) is the holder's profile
+     * institution, with the department after it when that is set too (see affiliation());
+     * 'institution' and 'department' print each field on its own. Escaped like fullname.
+     *
      * 'ticket_symbol_<ticket type id>' (2026-12-05, MoodleMoot 2027 spec item 4) is one
      * placeholder per ticket type of this activity -- see marker::build_placeholders().
      * It depends on every ticket the HOLDER holds here, not only on $ticket.
@@ -158,6 +162,9 @@ class placeholder {
         $context = [
             'fullname'        => s(fullname($user)),
             'email'           => s($user->email),
+            'affiliation'     => s(self::affiliation($user)),
+            'institution'     => s(trim((string) ($user->institution ?? ''))),
+            'department'      => s(trim((string) ($user->department ?? ''))),
             'tickettype'      => format_string($tickettype->name),
             'cost'            => s(\core_payment\helper::get_cost_as_string((float) $tickettype->price, $tickettype->currency)),
             'confcheckinname' => format_string($confcheckin->name),
@@ -191,6 +198,27 @@ class placeholder {
         $context += marker::build_placeholders($confcheckin, (int) $user->id);
 
         return $context;
+    }
+
+    /**
+     * The holder's affiliation as plain text: the profile's institution, followed by the
+     * department when the profile has one, joined by the affiliationformat lang string (so a
+     * language pack can join them its own way). Either alone when only one is set; '' when
+     * neither is.
+     *
+     * @param \stdClass $user The ticket holder's user record
+     * @return string Plain text, not escaped
+     */
+    public static function affiliation(\stdClass $user): string {
+        $institution = trim((string) ($user->institution ?? ''));
+        $department = trim((string) ($user->department ?? ''));
+        if ($institution !== '' && $department !== '') {
+            return get_string('affiliationformat', 'confcheckin', (object) [
+                'institution' => $institution,
+                'department'  => $department,
+            ]);
+        }
+        return $institution !== '' ? $institution : $department;
     }
 
     /**

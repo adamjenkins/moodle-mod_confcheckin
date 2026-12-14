@@ -1,0 +1,76 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_confcheckin;
+
+use advanced_testcase;
+use PHPUnit\Framework\Attributes\CoversFunction;
+
+/**
+ * Tests for mod_confcheckin's upgrade steps, run against a site that has rows.
+ *
+ * @package    mod_confcheckin
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[CoversFunction('xmldb_confcheckin_upgrade')]
+final class upgrade_test extends advanced_testcase {
+    /**
+     * The 2026121400 step gives every template saved before page sizes existed A4 with a
+     * 15 mm margin, what it printed on before, and leaves a template that has a page size
+     * alone; run twice, it changes nothing more.
+     */
+    public function test_2026121400_keeps_saved_templates_on_a4(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/confcheckin/db/upgrade.php');
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+        $template = static fn (string $type, ?string $pagesize, ?int $margin): int => (int) $DB->insert_record(
+            'confcheckin_template',
+            (object) [
+                'confcheckin'   => $confcheckin->id,
+                'templatetype'  => $type,
+                'content'       => '<p>[[fullname]]</p>',
+                'contentformat' => FORMAT_HTML,
+                'pagesize'      => $pagesize,
+                'pagemargin'    => $margin,
+                'timecreated'   => time(),
+                'timemodified'  => time(),
+            ]
+        );
+        $legacybadge = $template('badge', null, null);
+        $legacycertificate = $template('certificate', null, null);
+        $set = $template('ticket', 'a6', 5);
+
+        foreach ([1, 2] as $run) {
+            set_config('version', 2026120600, 'mod_confcheckin');
+            $this->assertTrue(xmldb_confcheckin_upgrade(2026120600));
+
+            foreach ([$legacybadge, $legacycertificate] as $id) {
+                $row = $DB->get_record('confcheckin_template', ['id' => $id], '*', MUST_EXIST);
+                $this->assertSame('a4', $row->pagesize, "Run $run");
+                $this->assertSame(15, (int) $row->pagemargin, "Run $run");
+            }
+            $row = $DB->get_record('confcheckin_template', ['id' => $set], '*', MUST_EXIST);
+            $this->assertSame('a6', $row->pagesize, "Run $run");
+            $this->assertSame(5, (int) $row->pagemargin, "Run $run");
+        }
+        $this->assertSame('2026121400', get_config('mod_confcheckin', 'version'));
+    }
+}

@@ -131,6 +131,42 @@ final class placeholder_test extends advanced_testcase {
     }
 
     /**
+     * [[affiliation]] is the profile institution, with the department after it when that is
+     * set too; [[institution]] and [[department]] print each alone; all three are escaped
+     * like fullname (2026-12-14, MoodleMoot Japan 2027 badges).
+     */
+    public function test_build_context_affiliation(): void {
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $confcheckin = (object) ['id' => 0, 'name' => 'My Conf', 'course' => $course->id];
+        $tickettype = (object) ['name' => 'General', 'price' => '0.00', 'currency' => 'JPY'];
+        $ticket = (object) ['origin' => 'free', 'qrtoken' => 'abc123'];
+
+        $cases = [
+            'both'            => ['早稲田大学', '教育学部', '早稲田大学, 教育学部'],
+            'institutiononly' => ['Wisecat "Labs" & Co', '', 'Wisecat &quot;Labs&quot; &amp; Co'],
+            'departmentonly'  => ['', 'English', 'English'],
+            'neither'         => ['  ', '', ''],
+        ];
+        foreach ($cases as $name => [$institution, $department, $expected]) {
+            $user = $this->getDataGenerator()->create_user([
+                'institution' => $institution,
+                'department'  => $department,
+            ]);
+            $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $user, 'badge');
+            $this->assertSame($expected, $context['affiliation'], $name);
+            $this->assertSame(s(trim($institution)), $context['institution'], $name);
+            $this->assertSame(s(trim($department)), $context['department'], $name);
+        }
+
+        $this->assertSame(
+            '<p>Wisecat &lt;Labs&gt; &amp; Co</p>',
+            placeholder::render('<p>[[affiliation]]</p>', ['affiliation' => s('Wisecat <Labs> & Co')])
+        );
+    }
+
+    /**
      * build_context() includes 'coursefullname'/'courseshortname' for this
      * instance's own course.
      */
