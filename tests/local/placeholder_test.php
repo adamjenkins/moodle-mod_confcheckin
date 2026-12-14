@@ -167,6 +167,57 @@ final class placeholder_test extends advanced_testcase {
     }
 
     /**
+     * [[lastname]], [[firstname]], [[lastnamephonetic]] and [[firstnamephonetic]] print one
+     * profile field each, escaped like fullname, whatever order fullname() would use
+     * (2026-12-14: an English session printed a Japanese badge as "花子 山田").
+     */
+    public function test_build_context_name_fields(): void {
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $confcheckin = (object) ['id' => 0, 'name' => 'My Conf', 'course' => $course->id];
+        $tickettype = (object) ['name' => 'General', 'price' => '0.00', 'currency' => 'JPY'];
+        $ticket = (object) ['origin' => 'free', 'qrtoken' => 'abc123'];
+        $user = $this->getDataGenerator()->create_user([
+            'lastname' => '山田',
+            'firstname' => 'Hana & "Ko"',
+            'lastnamephonetic' => 'やまだ',
+            'firstnamephonetic' => '',
+        ]);
+
+        $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $user, 'badge');
+
+        $this->assertSame('山田', $context['lastname']);
+        $this->assertSame('Hana &amp; &quot;Ko&quot;', $context['firstname']);
+        $this->assertSame('やまだ', $context['lastnamephonetic']);
+        $this->assertSame('', $context['firstnamephonetic']);
+        $this->assertSame('', $context['ticketid']);
+        $this->assertSame('', $context['ticketdate']);
+
+        // A real ticket: its id, and its issue date in the site's time zone.
+        $this->setTimezone('Asia/Tokyo');
+        // 1799074800 is 2027-01-05 00:00 in Asia/Tokyo (checked with Python's zoneinfo).
+        $ticket = (object) [
+            'id' => 4321,
+            'origin' => 'purchase',
+            'qrtoken' => 'abc123',
+            'timecreated' => 1799074800,
+        ];
+        $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $user, 'receipt');
+        $this->assertStringContainsString('style="width:80px;height:80px;"', $context['qrcodesmall']);
+        $this->assertStringContainsString('style="width:120px;height:120px;"', $context['qrcode']);
+        // A QR image too, only printed smaller (the PNG bytes may differ between two renders).
+        $this->assertStringStartsWith('<img src="data:image/png;base64,', $context['qrcodesmall']);
+        $this->assertSame('4321', $context['ticketid']);
+        $this->assertSame('2027-01-05', $context['ticketdate']);
+
+        $this->assertSame(
+            '<b>山田</b> Hana &amp; &quot;Ko&quot;',
+            placeholder::render('<b>[[lastname]]</b> [[firstname]]', $context)
+        );
+    }
+
+    /**
      * build_context() includes 'coursefullname'/'courseshortname' for this
      * instance's own course.
      */

@@ -132,8 +132,9 @@ echo html_writer::tag('p', implode(' | ', $tablinks));
 // Built from placeholder::wrap() rather than a fixed lang string, so this always
 // shows whichever delimiter pair is CURRENTLY configured (see settings.php).
 $placeholdernames = [
-    'fullname', 'affiliation', 'institution', 'department', 'email', 'tickettype', 'cost', 'confcheckinname',
-    'coursefullname', 'courseshortname', 'origin', 'qrtoken', 'qrcode',
+    'fullname', 'lastname', 'firstname', 'lastnamephonetic', 'firstnamephonetic', 'affiliation', 'institution',
+    'department', 'email', 'tickettype', 'cost', 'confcheckinname', 'coursefullname', 'courseshortname', 'origin',
+    'qrtoken', 'qrcode', 'qrcodesmall', 'ticketid', 'ticketdate',
 ];
 // Escaped: the delimiters are an admin setting, and this notification is HTML.
 $wrapescaped = static fn (string $name): string => s(placeholder::wrap($name));

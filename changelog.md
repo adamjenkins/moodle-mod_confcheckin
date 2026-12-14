@@ -21,6 +21,14 @@ at once").
   set too (joined by the new `affiliationformat` string, "institution, department").
   `[[institution]]` and `[[department]]` print each alone. All three are escaped like
   `[[fullname]]` and listed on the templates page.
+- `[[lastname]]`, `[[firstname]]`, `[[lastnamephonetic]]` and `[[firstnamephonetic]]`: one
+  profile name field each, escaped like `[[fullname]]`, so a template can print the family name
+  first whatever language the PDF is made in (`fullname()` follows that language, so a badge
+  made in an English session printed "花子 山田"). Listed on the templates page and in the help.
+- `[[qrcodesmall]]`: the ticket's QR code at about 28 mm instead of `[[qrcode]]`'s 42 mm, so a
+  postcard badge has room for its artwork.
+- `[[ticketid]]` and `[[ticketdate]]`, for receipts: the ticket's id as a receipt number, and the
+  date it was issued (for a purchase, the payment date) as YYYY-MM-DD in the site's time zone.
 - Bold: Noto Sans JP Bold (wght=700, SIL Open Font License 1.1, same source and conversion as
   the Regular) in `thirdparty/notosansjp/notosansjpb.*`, registered as the B and BI styles, so
   `<strong>`, `<b>` and headings print truly bold. `thirdpartylibs.xml` now names the whole

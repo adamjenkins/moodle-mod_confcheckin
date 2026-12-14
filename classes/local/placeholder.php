@@ -47,6 +47,12 @@ class placeholder {
      */
     public const DELIMITER_PATTERN = '/(*UTF)^\S{1,6}$/';
 
+    /**
+     * @var int Size of [[qrcodesmall]] in px, about 28 mm in a PDF (2026-12-14): room for a
+     * postcard badge's artwork, still read by a phone camera at arm's length.
+     */
+    public const QR_SMALL_PX = 80;
+
     /** @var string Fallback opening delimiter, used only if the admin setting is unset/blank. */
     private const DEFAULT_DELIMITER_START = '[[';
 
@@ -134,6 +140,18 @@ class placeholder {
      * tickettypes.php's Manage page uses -- so it renders correctly for free
      * tickets and respects the ticket type's own currency.
      *
+     * 'lastname', 'firstname', 'lastnamephonetic' and 'firstnamephonetic' (2026-12-14) print
+     * each profile name field alone, so a template can fix the order (family name first on a
+     * Japanese badge) whatever language the PDF is generated in; fullname() follows the
+     * generating user's language. Escaped like fullname.
+     *
+     * 'qrcodesmall' (2026-12-14) is the same QR code as 'qrcode', printed smaller (QR_SMALL_PX);
+     * like 'qrcode' its value is an `<img>` tag, not escaped text.
+     *
+     * 'ticketid' and 'ticketdate' (2026-12-14, for receipts) are the ticket's id (a receipt
+     * number) and the date it was issued (for a purchase, the payment date) as YYYY-MM-DD in
+     * the site's time zone, a form that reads the same in English and Japanese.
+     *
      * 'affiliation' (2026-12-14, MoodleMoot Japan 2027 badges) is the holder's profile
      * institution, with the department after it when that is set too (see affiliation());
      * 'institution' and 'department' print each field on its own. Escaped like fullname.
@@ -160,19 +178,28 @@ class placeholder {
         $course = get_course((int) $confcheckin->course);
 
         $context = [
-            'fullname'        => s(fullname($user)),
-            'email'           => s($user->email),
-            'affiliation'     => s(self::affiliation($user)),
-            'institution'     => s(trim((string) ($user->institution ?? ''))),
-            'department'      => s(trim((string) ($user->department ?? ''))),
-            'tickettype'      => format_string($tickettype->name),
-            'cost'            => s(\core_payment\helper::get_cost_as_string((float) $tickettype->price, $tickettype->currency)),
-            'confcheckinname' => format_string($confcheckin->name),
-            'coursefullname'  => format_string($course->fullname),
-            'courseshortname' => format_string($course->shortname),
-            'origin'          => get_string('origin:' . $ticket->origin, 'confcheckin'),
-            'qrtoken'         => s($ticket->qrtoken),
-            'qrcode'          => self::qr_image_tag($ticket->qrtoken),
+            'fullname'          => s(fullname($user)),
+            'email'             => s($user->email),
+            'lastname'          => s(trim((string) ($user->lastname ?? ''))),
+            'firstname'         => s(trim((string) ($user->firstname ?? ''))),
+            'lastnamephonetic'  => s(trim((string) ($user->lastnamephonetic ?? ''))),
+            'firstnamephonetic' => s(trim((string) ($user->firstnamephonetic ?? ''))),
+            'affiliation'       => s(self::affiliation($user)),
+            'institution'       => s(trim((string) ($user->institution ?? ''))),
+            'department'        => s(trim((string) ($user->department ?? ''))),
+            'tickettype'        => format_string($tickettype->name),
+            'cost'              => s(\core_payment\helper::get_cost_as_string((float) $tickettype->price, $tickettype->currency)),
+            'confcheckinname'   => format_string($confcheckin->name),
+            'coursefullname'    => format_string($course->fullname),
+            'courseshortname'   => format_string($course->shortname),
+            'origin'            => get_string('origin:' . $ticket->origin, 'confcheckin'),
+            'qrtoken'           => s($ticket->qrtoken),
+            'ticketid'          => isset($ticket->id) ? (string) (int) $ticket->id : '',
+            'ticketdate'        => !empty($ticket->timecreated)
+                ? s(userdate((int) $ticket->timecreated, '%Y-%m-%d', 99, false))
+                : '',
+            'qrcode'            => self::qr_image_tag($ticket->qrtoken),
+            'qrcodesmall'       => self::qr_image_tag($ticket->qrtoken, self::QR_SMALL_PX),
         ];
 
         $confprogramcmid = isset($confcheckin->confprogramcmid) ? (int) $confcheckin->confprogramcmid : null;
@@ -373,9 +400,10 @@ class placeholder {
      * needed).
      *
      * @param string $qrtoken The confcheckin_ticket.qrtoken value to encode
+     * @param int $px Printed width and height in px (TCPDF: 120 px is about 42 mm)
      * @return string An `<img>` tag with the QR code as an inline base64 PNG
      */
-    public static function qr_image_tag(string $qrtoken): string {
+    public static function qr_image_tag(string $qrtoken, int $px = 120): string {
         global $CFG;
         require_once($CFG->libdir . '/classes/qrcode.php');
 
@@ -383,7 +411,7 @@ class placeholder {
         $png = $qrcode->getBarcodePngData(4, 4);
 
         return '<img src="data:image/png;base64,' . base64_encode($png)
-            . '" alt="" style="width:120px;height:120px;" />';
+            . '" alt="" style="width:' . $px . 'px;height:' . $px . 'px;" />';
     }
 
     /**

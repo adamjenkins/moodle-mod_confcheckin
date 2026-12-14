@@ -245,6 +245,10 @@ $string['sortorder_help'] = 'Ticket types are listed in this order, lowest first
 $string['templatecontent'] = 'Template content';
 $string['templatecontent_help'] = 'See the list of available placeholders shown above this form. Any placeholder not recognised is simply removed when the PDF is generated.
 
+The ticketid and ticketdate placeholders print the ticket\'s number and the date it was issued (for a bought ticket, the payment date) as YYYY-MM-DD, for receipts.
+
+The lastname and firstname placeholders (and lastnamephonetic and firstnamephonetic) print one profile name field each, so a template can set the name order whatever language the PDF is made in; fullname follows that language.
+
 The affiliation placeholder prints the holder\'s institution from their profile, followed by their department when that is set too; the institution and department placeholders print each on its own.
 
 Bold text and headings print in bold, in Japanese too. Italic text prints upright.';
