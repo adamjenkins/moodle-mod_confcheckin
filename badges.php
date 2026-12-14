@@ -20,6 +20,9 @@
  * see db/access.php): a ZIP of one PDF per issued ticket (format=zip, the default), or
  * one PDF with a page per ticket for printing (format=pdf, 2026-12-14), sorted by the
  * holders' last names (sort=lastname, the default) or first names (sort=firstname).
+ * The one PDF can also be cut into print layers (layer=blank: the template's static art once,
+ * for pre-printed stock; layer=details: each holder's own content alone, to overprint on it;
+ * layer=full, the default, is the whole page) -- see pdf_generator::build_layer().
  *
  * A deleted user's ticket is silently skipped (there is no profile data left to
  * render), rather than failing the whole download. A certificate bulk download
@@ -43,6 +46,7 @@ $id = required_param('id', PARAM_INT);
 $type = optional_param('type', 'badge', PARAM_ALPHA);
 $format = optional_param('format', 'zip', PARAM_ALPHA);
 $sort = optional_param('sort', 'lastname', PARAM_ALPHA);
+$layer = optional_param('layer', 'full', PARAM_ALPHA);
 
 require_login();
 
@@ -55,7 +59,10 @@ require_sesskey();
 if (!in_array($type, ['badge', 'ticket', 'receipt', 'certificate'], true)) {
     throw new \moodle_exception('error:invalidtemplatetype', 'confcheckin');
 }
-if (!in_array($format, ['zip', 'pdf'], true) || !in_array($sort, pdf_generator::SORT_ORDERS, true)) {
+if (
+    !in_array($format, ['zip', 'pdf'], true) || !in_array($sort, pdf_generator::SORT_ORDERS, true)
+    || !in_array($layer, pdf_generator::PRINT_LAYERS, true) || ($layer !== 'full' && $format !== 'pdf')
+) {
     throw new \moodle_exception('invalidparameter', 'debug');
 }
 
@@ -72,11 +79,22 @@ raise_memory_limit(MEMORY_EXTRA);
 
 if ($format === 'pdf') {
     $tickets = ticket_service::sort_tickets_by_holder($tickets, $sort);
-    $pdf = pdf_generator::build_combined($confcheckin, $tickets, $type);
+    if ($layer === 'full') {
+        $pdf = pdf_generator::build_combined($confcheckin, $tickets, $type);
+    } else {
+        try {
+            $pdf = pdf_generator::build_layer($confcheckin, $tickets, $type, $layer);
+        } catch (\moodle_exception $e) {
+            if (!in_array($e->errorcode, ['error:layersmove', 'error:layersmovemore', 'error:layersplit'], true)) {
+                throw $e;
+            }
+            redirect($viewurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        }
+    }
     if (!$pdf) {
         redirect($viewurl, get_string('notickets', 'confcheckin'), null, \core\output\notification::NOTIFY_INFO);
     }
-    $pdf->Output(pdf_generator::combined_filename($confcheckin, $type), 'D');
+    $pdf->Output(pdf_generator::combined_filename($confcheckin, $type, $layer), 'D');
     die();
 }
 

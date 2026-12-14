@@ -66,6 +66,13 @@ class pdf_generator {
     public const SORT_ORDERS = ['lastname', 'firstname'];
 
     /**
+     * @var string[] What the one-PDF download can print (2026-12-14): the whole page ('full', the
+     * default), the static art alone once ('blank', stock for a print shop), or each holder's own
+     * content alone ('details', overprinted on that stock). See build_layer().
+     */
+    public const PRINT_LAYERS = ['full', 'blank', 'details'];
+
+    /**
      * The built-in fallback content for a template type, used until an organiser
      * configures their own via templates.php. Deliberately simple: real visual
      * design is exactly what the TinyMCE editor lets an organiser customise.
@@ -337,10 +344,169 @@ class pdf_generator {
     ): void {
         $content = self::get_template_content((int) $confcheckin->id, $templatetype);
         $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $user, $templatetype);
-        $html = self::inline_images(placeholder::render($content, $context));
+        self::write_page($pdf, $content, $context, false);
+    }
+
+    /**
+     * Renders template content with a context onto a new page of $pdf.
+     *
+     * @param \pdf $pdf A document from new_document()
+     * @param string $content Template content
+     * @param array $context From placeholder::build_context()
+     * @param bool $marklayers Whether to mark the holder's content for the print layers
+     * @return void
+     */
+    private static function write_page(\pdf $pdf, string $content, array $context, bool $marklayers): void {
+        $html = self::inline_images(placeholder::render($content, $context, $marklayers));
 
         $pdf->AddPage();
+        if ($marklayers) {
+            $pdf->mark_layers_start();
+        }
         $pdf->writeHTML($html, true, false, true, false, '');
+    }
+
+    /**
+     * One print layer of the one-PDF download (2026-12-14, MoodleMoot Japan 2027): 'blank' is a
+     * single page of the template's static art, with no holder's content at all, for a print shop
+     * to print in bulk; 'details' is a page per ticket with only that holder's own content (every
+     * placeholder but SHARED_PLACEHOLDERS, ticket markers, the QR code, [[ifpresenter]] blocks)
+     * and no static art, to overprint on that stock. Printed one on the other they give the full
+     * badge.
+     *
+     * Every holder's page is laid out once, with the holder's content marked (placeholder::
+     * render()); both layers are cut from that one layout, so they cannot drift apart. The static
+     * art must be in the same place on every badge, which it is not when the holder's content moves
+     * it: a talk list or long name that pushes the sponsors down, a name on the same centred line
+     * as static text. So every holder's static art (pdf_document::static_fingerprint()) is
+     * compared with the layout most badges share; a badge that differs, or runs onto a second
+     * page, refuses both layers, naming its holder. The blank is cut from a badge with that layout,
+     * with the holder's content hidden and replaced by stand-ins (stand_in_context()).
+     * Tickets are filtered as in build_combined().
+     *
+     * @param \stdClass $confcheckin The confcheckin instance record
+     * @param \stdClass[] $tickets Tickets of $confcheckin, in print order
+     * @param string $templatetype One of self::VALID_TYPES
+     * @param string $layer 'blank' or 'details'
+     * @return \pdf|null Null when no ticket could be printed
+     * @throws \coding_exception for a layer other than 'blank' or 'details'
+     * @throws \moodle_exception error:layersmove when a holder's content moves the static art,
+     *         error:layersplit when the template cannot be split into layers
+     */
+    public static function build_layer(
+        \stdClass $confcheckin,
+        array $tickets,
+        string $templatetype,
+        string $layer
+    ): ?\pdf {
+        global $DB;
+
+        if ($layer !== 'blank' && $layer !== 'details') {
+            throw new \coding_exception('Unknown print layer: ' . $layer);
+        }
+        $content = self::get_template_content((int) $confcheckin->id, $templatetype);
+        $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id]);
+        $pdf = self::new_document($confcheckin, $templatetype);
+        $holders = [];
+        $contexts = [];
+        $moved = [];
+        foreach ($tickets as $ticket) {
+            $tickettype = $tickettypes[$ticket->tickettypeid] ?? null;
+            $holder = $tickettype ? \core_user::get_user((int) $ticket->userid) : null;
+            if (!$tickettype || !$holder || $holder->deleted || (int) $ticket->confcheckin !== (int) $confcheckin->id) {
+                continue;
+            }
+            $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $holder, $templatetype);
+            $pages = $pdf->getNumPages();
+            self::write_page($pdf, $content, $context, true);
+            if ($pdf->getNumPages() !== $pages + 1) {
+                // The holder's content ran onto another page: it pushed the static art too.
+                $moved[] = fullname($holder);
+                continue;
+            }
+            $holders[$pages + 1] = fullname($holder);
+            $contexts[$pages + 1] = $context;
+        }
+        if (!$holders && !$moved) {
+            return null;
+        }
+
+        // The static art of every badge must be where it is on most of them. The blank stock is
+        // cut from one of those badges, with the holder's content hidden: laid out from empty
+        // values instead, an empty name line would collapse and move everything below it.
+        $fingerprints = array_map(fn (int $page): string => $pdf->static_fingerprint($page), array_keys($holders));
+        $counts = array_count_values($fingerprints);
+        $reference = $fingerprints ? array_search(max($counts), $counts, true) : null;
+        $blankpage = null;
+        foreach (array_keys($holders) as $i => $page) {
+            if ($fingerprints[$i] !== $reference) {
+                $moved[] = $holders[$page];
+            } else if ($blankpage === null) {
+                $blankpage = $page;
+            }
+        }
+        if ($moved) {
+            $shown = array_slice($moved, 0, 10);
+            $a = (object) ['names' => implode(', ', $shown), 'count' => count($moved), 'more' => count($moved) - count($shown)];
+            throw new \moodle_exception($a->more ? 'error:layersmovemore' : 'error:layersmove', 'confcheckin', '', $a);
+        }
+
+        if ($layer === 'blank') {
+            $blank = self::new_document($confcheckin, $templatetype);
+            self::write_page($blank, $content, self::stand_in_context($contexts[$blankpage]), true);
+            if ($blank->static_fingerprint(1) !== $reference) {
+                // A stand-in changed the layout: an image whose printed size is not fixed by its tag.
+                throw new \moodle_exception('error:layersplit', 'confcheckin');
+            }
+            $blank->set_print_layer('blank');
+            return $blank;
+        }
+        foreach (array_keys($holders) as $page) {
+            // Splits now, so a template that cannot be split is refused before any download starts.
+            $pdf->layer_content($page, 'details');
+        }
+        $pdf->set_print_layer('details');
+
+        return $pdf;
+    }
+
+    /**
+     * A holder's context for laying out the blank stock (2026-12-14): the same layout, nothing of
+     * the holder's in the file. The layer filter takes the holder's content out of the page, but
+     * TCPDF writes every image it was given into the file and every link as an annotation, drawn
+     * or not: the blank would carry one holder's QR code (a valid ticket) and talk links. So each
+     * inline image becomes a blank PNG of the same pixel size, which prints at the same size, and
+     * each link becomes a span. The glyphs of the holder's text stay in the embedded font subset,
+     * as shapes, not as text.
+     *
+     * @param array $context From placeholder::build_context()
+     * @return array
+     */
+    private static function stand_in_context(array $context): array {
+        $standins = [];
+        $image = static function (array $matches) use (&$standins): string {
+            $size = @getimagesizefromstring((string) base64_decode(preg_replace('/\s+/', '', $matches[2]), true));
+            [$width, $height] = $size ? [max(1, (int) $size[0]), max(1, (int) $size[1])] : [1, 1];
+            $key = $width . 'x' . $height;
+            if (!isset($standins[$key])) {
+                $gd = imagecreate($width, $height);
+                imagecolorallocate($gd, 255, 255, 255);
+                ob_start();
+                imagepng($gd, null, 9);
+                $standins[$key] = 'data:image/png;base64,' . base64_encode((string) ob_get_clean());
+                imagedestroy($gd);
+            }
+            return $matches[1] . $standins[$key];
+        };
+        foreach ($context as $name => $value) {
+            if (is_string($value) && $value !== '') {
+                $pattern = '~(\bsrc\s*=\s*["\']?)data:image/[a-z]+;base64,([A-Za-z0-9+/=\s]*)~i';
+                $value = preg_replace_callback($pattern, $image, $value);
+                $context[$name] = preg_replace(['~<a\b[^>]*>~i', '~</a\s*>~i'], ['<span>', '</span>'], $value);
+            }
+        }
+
+        return $context;
     }
 
     /**
@@ -467,13 +633,16 @@ class pdf_generator {
     }
 
     /**
-     * A safe filename for the one-PDF download of every ticket, e.g. "my-conf-badges.pdf".
+     * A safe filename for the one-PDF download of every ticket, e.g. "my-conf-badges.pdf", or of
+     * one print layer, e.g. "my-conf-badges-blank.pdf".
      *
      * @param \stdClass $confcheckin The confcheckin instance record
      * @param string $templatetype One of self::VALID_TYPES
+     * @param string $layer One of self::PRINT_LAYERS
      * @return string
      */
-    public static function combined_filename(\stdClass $confcheckin, string $templatetype): string {
-        return clean_filename(format_string($confcheckin->name) . '-' . $templatetype . 's.pdf');
+    public static function combined_filename(\stdClass $confcheckin, string $templatetype, string $layer = 'full'): string {
+        $suffix = $layer === 'full' ? '' : '-' . $layer;
+        return clean_filename(format_string($confcheckin->name) . '-' . $templatetype . 's' . $suffix . '.pdf');
     }
 }

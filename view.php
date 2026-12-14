@@ -111,6 +111,16 @@ if (has_capability('mod/confcheckin:downloadbadges', $context)) {
             get_string('printallbadges' . $sort, 'confcheckin')
         );
     }
+    // The same print in two layers, for pre-printed stock (2026-12-14): the static art once, and
+    // each holder's own content alone, by last name.
+    foreach (['blank', 'details'] as $layer) {
+        $links[] = html_writer::link(
+            new moodle_url('/mod/confcheckin/badges.php', [
+                'id' => $cm->id, 'type' => 'badge', 'format' => 'pdf', 'layer' => $layer, 'sesskey' => sesskey(),
+            ]),
+            get_string('printbadgelayer' . $layer, 'confcheckin')
+        ) . ' ' . $OUTPUT->help_icon('printbadgelayers', 'confcheckin');
+    }
 }
 if (has_capability('mod/confcheckin:scancheckin', $context)) {
     $links[] = html_writer::link(

@@ -38,6 +38,12 @@ require_once($CFG->libdir . '/pdflib.php');
  * TCPDF as data: URIs instead -- pdf_generator::inline_images() turns remote ones
  * into those through Moodle's own \curl before writeHTML() is called.
  *
+ * Print layers (2026-12-14): a page written with placeholder::render()'s layer marks can be
+ * split into its static art (the "blank" layer, for pre-printed stock) and the holder's own
+ * content (the "details" layer, overprinted on that stock). Each mark becomes one comment line
+ * in the page's content stream, at the point TCPDF reached while laying the page out, so both
+ * layers come from the one layout and line up exactly. See layer_content().
+ *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -92,5 +98,341 @@ class pdf_document extends \pdf {
         }
 
         return parent::getCachedFileContents($file);
+    }
+
+    /** @var string Start of the content-stream comment that marks a layer boundary (no digits: TCPDF shifts numbers). */
+    private const LAYER_MARK = '%confcheckin-layer-';
+
+    /** @var string|null The layer _putpages() prints: null (everything), 'blank' or 'details'. */
+    private $printlayer = null;
+
+    /**
+     * Marks the start of the template's own content on the current page. Everything TCPDF wrote
+     * before it (the page set-up) stays in both layers; call it after AddPage(), before writeHTML().
+     *
+     * @return void
+     */
+    public function mark_layers_start(): void {
+        $this->_out($this->layer_state() . ' ' . self::LAYER_MARK . 'page');
+    }
+
+    // phpcs:disable moodle.NamingConventions.ValidFunctionName -- TCPDF's name.
+    /**
+     * Writes a layer boundary into the content stream when writeHTML() opens an element
+     * placeholder::render() marked as the holder's content, then lets TCPDF handle the tag. A
+     * marked self-closing element (an image: TCPDF draws it in this handler) gets the closing
+     * boundary straight after.
+     *
+     * @param array $dom The HTML DOM array
+     * @param int $key Current element id
+     * @param bool $cell Whether the HTML is written in a cell
+     * @return array The DOM array, as TCPDF's own handler returns it
+     */
+    protected function openHTMLTagHandler($dom, $key, $cell) {
+        // phpcs:enable
+        if (!self::is_marked($dom[$key])) {
+            return parent::openHTMLTagHandler($dom, $key, $cell);
+        }
+        $this->_out($this->layer_state() . ' ' . self::LAYER_MARK . 'begin');
+        $dom = parent::openHTMLTagHandler($dom, $key, $cell);
+        if (!empty($dom[$key]['self'])) {
+            $this->_out($this->layer_state() . ' ' . self::LAYER_MARK . 'end');
+        }
+
+        return $dom;
+    }
+
+    // phpcs:disable moodle.NamingConventions.ValidFunctionName -- TCPDF's name.
+    /**
+     * Writes the closing layer boundary when writeHTML() closes a marked element.
+     *
+     * @param array $dom The HTML DOM array
+     * @param int $key Current element id
+     * @param bool $cell Whether the HTML is written in a cell
+     * @param float $maxbottomliney Maximum y value of the current line
+     * @return array The DOM array, as TCPDF's own handler returns it
+     */
+    protected function closeHTMLTagHandler($dom, $key, $cell, $maxbottomliney = 0) {
+        // phpcs:enable
+        $dom = parent::closeHTMLTagHandler($dom, $key, $cell, $maxbottomliney);
+        $opening = $dom[$dom[$key]['parent'] ?? -1] ?? null;
+        if ($opening && empty($opening['self']) && self::is_marked($opening)) {
+            $this->_out($this->layer_state() . ' ' . self::LAYER_MARK . 'end');
+        }
+
+        return $dom;
+    }
+
+    /**
+     * Whether a DOM element is an opening tag placeholder::render() marked as the holder's content.
+     *
+     * @param array $element An element of TCPDF's HTML DOM array
+     * @return bool
+     */
+    private static function is_marked(array $element): bool {
+        return !empty($element['tag']) && !empty($element['opening'])
+            && ($element['attribute'][placeholder::LAYER_ATTRIBUTE] ?? null) === placeholder::LAYER_HOLDER;
+    }
+
+    /**
+     * The graphics state TCPDF believes is current (font, fill and stroke colours, line width
+     * and style), as content-stream operators. Written on every boundary line, so whichever
+     * stretches of the stream a layer drops, what follows starts from the state TCPDF expects.
+     *
+     * @return string
+     */
+    private function layer_state(): string {
+        $ops = [];
+        if (isset($this->CurrentFont['i'])) {
+            $ops[] = sprintf('BT /F%d %F Tf ET', $this->CurrentFont['i'], $this->FontSizePt);
+        }
+        $ops[] = $this->FillColor;
+        $ops[] = $this->DrawColor;
+        $ops[] = sprintf('%F w', $this->LineWidth * $this->k);
+        $ops[] = $this->linestyleCap;
+        $ops[] = $this->linestyleJoin;
+        $ops[] = $this->linestyleDash;
+
+        return implode(' ', array_filter($ops, static fn ($op): bool => (string) $op !== ''));
+    }
+
+    /**
+     * One page's content stream as it is now, whole ('full') or one print layer of it.
+     *
+     * TCPDF writes one line of content stream per thing it draws, and wraps each laid-out line of
+     * text in its own "q ... cm ... Q" shift, so a holder's content can begin or end inside one
+     * of those. So the layers are cut by what each stream line does, not only by where it is:
+     * a line that paints (text, an image, a filled or stroked path) goes to the layer it was
+     * written in -- 'details' between a begin and end mark, 'blank' outside them -- and every
+     * other line (q, Q, cm, colours, fonts, clipping, the page set-up) stays in both, so the
+     * graphics state and the positions are the same in both layers and the stream stays valid.
+     *
+     * @param int $page Page number, from 1
+     * @param string $layer 'full', 'blank' or 'details'
+     * @return string
+     * @throws \moodle_exception error:layersplit when a painting line is not self-contained
+     */
+    public function layer_content(int $page, string $layer): string {
+        return self::filter_layer((string) $this->getPageBuffer($page), $layer);
+    }
+
+    /**
+     * What layer_content() does, on a content stream.
+     *
+     * @param string $stream A page's content stream
+     * @param string $layer 'full', 'blank' or 'details'
+     * @return string
+     * @throws \coding_exception for an unknown layer
+     * @throws \moodle_exception error:layersplit when a painting line is not self-contained
+     */
+    public static function filter_layer(string $stream, string $layer): string {
+        if (!in_array($layer, ['full', 'blank', 'details'], true)) {
+            throw new \coding_exception('Unknown print layer: ' . $layer);
+        }
+        $kept = [];
+        foreach (self::classify_lines($stream) as [$line, $paints, $holder]) {
+            if ($layer === 'full' || !$paints || ($layer === 'details') === $holder) {
+                $kept[] = $line;
+            }
+        }
+
+        return implode("\n", $kept);
+    }
+
+    /**
+     * Splits a content stream into lines, each with whether it paints and whether it lies in the
+     * holder's marked content. Text strings can hold a newline byte (U+4E0A 上 is 4E 0A in
+     * UTF-16BE), so a text-showing operation is joined back into one line first.
+     *
+     * @param string $stream A page's content stream
+     * @return array[] [line, paints, holder] for each line
+     * @throws \moodle_exception error:layersplit when a painting line is not self-contained
+     */
+    private static function classify_lines(string $stream): array {
+        $lines = [];
+        $pending = '';
+        foreach (explode("\n", $stream) as $part) {
+            $pending = $pending === '' ? $part : $pending . "\n" . $part;
+            if (!self::strings_closed($pending)) {
+                continue;
+            }
+            $lines[] = $pending;
+            $pending = '';
+        }
+        if ($pending !== '') {
+            $lines[] = $pending;
+        }
+
+        $result = [];
+        $depth = 0;
+        foreach ($lines as $line) {
+            if (preg_match('/ ' . preg_quote(self::LAYER_MARK, '/') . '(page|begin|end)$/', $line, $mark)) {
+                if ($mark[1] === 'begin') {
+                    $depth++;
+                } else if ($mark[1] === 'end') {
+                    $depth = max(0, $depth - 1);
+                }
+                $result[] = [$line, false, false];
+                continue;
+            }
+            $ops = self::operators($line);
+            $paints = !in_array('W', $ops, true) && !in_array('W*', $ops, true)
+                && array_intersect($ops, self::PAINTING_OPERATORS) && !self::shows_only_spaces($line, $ops);
+            if ($paints && !self::is_balanced($ops)) {
+                throw new \moodle_exception('error:layersplit', 'confcheckin');
+            }
+            $result[] = [$line, (bool) $paints, $depth > 0];
+        }
+
+        return $result;
+    }
+
+    /** @var string[] Content-stream operators that paint or build a path to paint. */
+    private const PAINTING_OPERATORS = ['Tj', 'TJ', "'", '"', 'Do', 'sh', 'BI', 'S', 's', 'f', 'F', 'f*', 'B', 'B*',
+        'b', 'b*', 're', 'm', 'l', 'c', 'v', 'y', 'h'];
+
+    /**
+     * Whether a line's only painting is text made of spaces, which leaves no mark: the static
+     * space between two placeholders ("[[lastnamephonetic]] [[firstnamephonetic]]") is drawn only
+     * when a value is there, and must not count as static art moving.
+     *
+     * @param string $line A content-stream line
+     * @param string[] $ops Its operators, from operators()
+     * @return bool
+     */
+    private static function shows_only_spaces(string $line, array $ops): bool {
+        if (array_diff(array_intersect($ops, self::PAINTING_OPERATORS), ['Tj', 'TJ', "'", '"'])) {
+            return false;
+        }
+        preg_match_all('/\((?:\\\\.|[^\\\\()])*\)/s', $line, $strings);
+        $bytes = stripcslashes(implode('', array_map(static fn (string $str): string => substr($str, 1, -1), $strings[0])));
+
+        // A space or no-break space, in one byte (a core font) or two (UTF-16BE, a Unicode font).
+        return trim($bytes, "\x00\x20\xa0") === '';
+    }
+
+    /**
+     * Whether every literal string in a piece of content stream is closed (TCPDF escapes the
+     * parentheses and backslashes inside its strings).
+     *
+     * @param string $text
+     * @return bool
+     */
+    private static function strings_closed(string $text): bool {
+        $open = false;
+        $length = strlen($text);
+        for ($i = 0; $i < $length; $i++) {
+            $char = $text[$i];
+            if ($open && $char === '\\') {
+                $i++;
+            } else if ($char === '(' || $char === ')') {
+                $open = $char === '(';
+            }
+        }
+
+        return !$open;
+    }
+
+    /**
+     * The operators (and operands, which never match an operator name) of a content-stream line,
+     * with its strings taken out first: their bytes can look like operators.
+     *
+     * @param string $line
+     * @return string[]
+     */
+    private static function operators(string $line): array {
+        $plain = preg_replace(['/\((?:\\\\.|[^\\\\()])*\)/s', '/<[0-9A-Fa-f\s]*>/'], ' ', $line);
+        return preg_split('/[\s\[\]]+/', trim($plain), -1, PREG_SPLIT_NO_EMPTY);
+    }
+
+    /**
+     * Whether q/Q (graphics state) and BT/ET (text object) pair up in a list of operators.
+     *
+     * @param string[] $ops
+     * @return bool
+     */
+    private static function is_balanced(array $ops): bool {
+        $depth = ['q' => 0, 'BT' => 0];
+        foreach ($ops as $op) {
+            if ($op === 'q' || $op === 'Q' || $op === 'BT' || $op === 'ET') {
+                $kind = ($op === 'q' || $op === 'Q') ? 'q' : 'BT';
+                $depth[$kind] += ($op === 'q' || $op === 'BT') ? 1 : -1;
+                if ($depth[$kind] < 0) {
+                    return false;
+                }
+            }
+        }
+
+        return $depth['q'] === 0 && $depth['BT'] === 0;
+    }
+
+    /**
+     * A fingerprint of where the page's static art is: each painting line of the blank layer
+     * with the transformation matrix in force when it is drawn (the "q ... cm" shifts TCPDF
+     * puts around lines and cells), image and graphics-state names numbered out (they follow
+     * the order images were first used, which a holder's own QR code changes). Two pages whose
+     * static art sits in exactly the same place have the same fingerprint.
+     *
+     * @param int $page Page number, from 1
+     * @return string
+     */
+    public function static_fingerprint(int $page): string {
+        $matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        $stack = [];
+        $drawn = [];
+        foreach (self::classify_lines((string) $this->getPageBuffer($page)) as [$line, $paints, $holder]) {
+            if ($paints) {
+                if (!$holder) {
+                    $at = implode(' ', array_map(static fn (float $n): string => sprintf('%.3F', $n), $matrix));
+                    $drawn[] = $at . ' | ' . preg_replace('#/(I|GS)\d+\b#', '/$1', $line);
+                }
+                continue;
+            }
+            $ops = self::operators($line);
+            foreach ($ops as $i => $op) {
+                if ($op === 'q') {
+                    $stack[] = $matrix;
+                } else if ($op === 'Q') {
+                    $matrix = array_pop($stack) ?? [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+                } else if ($op === 'cm' && $i >= 6) {
+                    [$a, $b, $c, $d, $e, $f] = array_map('floatval', array_slice($ops, $i - 6, 6));
+                    [$ma, $mb, $mc, $md, $me, $mf] = $matrix;
+                    $matrix = [
+                        $a * $ma + $b * $mc, $a * $mb + $b * $md,
+                        $c * $ma + $d * $mc, $c * $mb + $d * $md,
+                        $e * $ma + $f * $mc + $me, $e * $mb + $f * $md + $mf,
+                    ];
+                }
+            }
+        }
+
+        return sha1(implode("\n", $drawn));
+    }
+
+    /**
+     * Prints only one layer of every page from now on (see layer_content()).
+     *
+     * @param string|null $layer 'blank', 'details', or null for the whole page
+     * @return void
+     */
+    public function set_print_layer(?string $layer): void {
+        $this->printlayer = $layer;
+    }
+
+    // phpcs:disable moodle.NamingConventions.ValidFunctionName, PSR2.Methods.MethodDeclaration.Underscore -- TCPDF's name.
+    /**
+     * Writes the pages out, cut down to the print layer when one is set.
+     *
+     * @return void
+     */
+    protected function _putpages() {
+        // phpcs:enable
+        if ($this->printlayer !== null) {
+            for ($page = 1; $page <= $this->numpages; $page++) {
+                $this->setPageBuffer($page, $this->layer_content($page, $this->printlayer));
+            }
+            $this->printlayer = null;
+        }
+        parent::_putpages();
     }
 }

@@ -107,6 +107,9 @@ $string['error:invalidqrtoken'] = 'That QR code (ticket token) was not recognise
 $string['error:invalidtemplatetype'] = 'That is not a recognised template type.';
 $string['error:invalidticket'] = 'That ticket could not be found.';
 $string['error:invalidtickettype'] = 'That ticket type could not be found.';
+$string['error:layersmove'] = 'The badges cannot be split into print layers: the badges of {$a->names} would move the template\'s static content (a long name or talk list pushes it down, or holder text shares a line with static text). Give the holder\'s content fixed-height areas in the badge template, or print these badges in full.';
+$string['error:layersmovemore'] = 'The badges cannot be split into print layers: the badges of {$a->names} and {$a->more} more would move the template\'s static content (a long name or talk list pushes it down, or holder text shares a line with static text). Give the holder\'s content fixed-height areas in the badge template, or print these badges in full.';
+$string['error:layersplit'] = 'This badge template cannot be split into print layers. Print the badges in full.';
 $string['error:maxperuserexceeded'] = 'You already hold the maximum number of tickets of this type.';
 $string['error:nopaymentaccount'] = 'This activity has no payment account configured yet, so paid ticket types cannot currently be purchased. Contact the course organiser.';
 $string['error:noreceiptforfree'] = 'No receipt is generated for a free or promo-code ticket, since nothing was paid.';
@@ -204,6 +207,12 @@ $string['price'] = 'Price';
 $string['price_help'] = 'The ticket price as a decimal amount, e.g. 49.99. Use 0.00 for a free ticket type, which is issued directly without going through the payment system.';
 $string['printallbadgesfirstname'] = 'Print all badges (one PDF, by first name)';
 $string['printallbadgeslastname'] = 'Print all badges (one PDF, by last name)';
+$string['printbadgelayerblank'] = 'Print blank badge stock (static content only, one page)';
+$string['printbadgelayerdetails'] = 'Print badge details only (to overprint on the stock, by last name)';
+$string['printbadgelayers'] = 'Printing badges in two layers';
+$string['printbadgelayers_help'] = 'For bulk printing, a badge can be printed in two passes. The blank stock is one page with the template\'s static content only (artwork, logos, sponsors, fixed text): a print shop can print as many as you need. The details print has one page per badge with only the holder\'s own content (name, affiliation, ticket type, ticket markers, presenter block, talk list, QR code), in exactly the position it has on the full badge; print it on top of the blank stock. Both come from the same layout, so printed one on the other they give the full badge.
+
+This only works when the holder\'s content never moves the static content: give names and talk lists fixed-height areas in the template. If someone\'s badge would move it, nothing is printed and their names are shown. Office printers can shift the paper by 1-2 mm, so keep the holder\'s content about 2 mm clear of static artwork. A printer only adds ink, so white or light holder text on a dark pre-printed background will not show: use those designs for full printing only.';
 $string['privacy:metadata'] = 'The Conference check-in plugin stores personal data about issued tickets and recorded check-ins in its own tables. Ticket type, template and promo code configuration hold no personal data. Payment amount/status are not stored by this plugin at all; they live in core_payment\'s own tables.';
 $string['privacy:metadata:confcheckin_checkin'] = 'A recorded check-in event for an issued ticket.';
 $string['privacy:metadata:confcheckin_checkin:scannedby'] = 'The ID of the user who performed the QR scan that recorded this check-in. Retained as an operational audit record of who performed the check-in, and not removed or anonymised even if that scanning staff member later requests deletion of their own personal data.';

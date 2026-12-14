@@ -53,6 +53,32 @@ at once").
   `firstnamephonetic`), with the language's collation; ties in ticket order.
   `pdf_generator::new_document()`, `add_ticket_page()`, `build_combined()`,
   `combined_filename()`; `ticket_service::sort_tickets_by_holder()`.
+- Badge print layers, for bulk printing on pre-printed stock (owner, 2026-12-14: "download a
+  copy of, first of all, the blanks ... And then a separate PDF that only has those dynamic
+  details, so that the static content could be, in theory, printed out or sent to a printer for
+  bulk printing"). Two more links on the activity page, next to the one-PDF print, for users
+  with `mod/confcheckin:downloadbadges`: "Print blank badge stock" (one page of the template's
+  static art: no name, affiliation, ticket type, ticket markers, presenter block, talk list or
+  QR code) and "Print badge details only" (a page per badge with only the holder's content, by
+  last name). `badges.php?format=pdf&layer=blank|details`; `layer=full`, the whole page, stays
+  the default. Each page is laid out once with the holder's content marked
+  (`placeholder::render($content, $context, true)`), and the two layers are cut from that one
+  layout by `pdf_document::layer_content()`, so printed one on the other they give the full
+  badge. Every badge's static art is compared with the layout most badges share
+  (`pdf_document::static_fingerprint()`); if a long name or talk list would move it, neither
+  layer is made and the activity page names those holders (`error:layersmove`). The blank stock
+  is cut from a badge with the shared layout, its holder's content hidden, so empty name lines
+  keep their height; that holder's images are swapped for blank ones of the same size and links
+  for plain text first, so the file carries no one's QR code, picture or link. Help:
+  `printbadgelayers_help`. `pdf_generator::build_layer()`, `PRINT_LAYERS`. Tests:
+  `tests/local/print_layers_test.php`.
+
+### Changed
+
+- A ticket's QR code is now the same picture every time it is printed. TCPDF's QR encoder tried
+  some of its masks in a random order, so the same ticket printed a different (equally valid)
+  code each time; `placeholder::qr_image_tag()` now seeds that choice from the token. A reprint,
+  the full badge and the details print layer match.
 
 ### Fixed
 

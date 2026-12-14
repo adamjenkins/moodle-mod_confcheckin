@@ -78,6 +78,19 @@ class placeholder {
     public const CONDITIONAL_BLOCKS = ['presenter'];
 
     /**
+     * @var string[] Placeholders whose value is the same on every holder's page (2026-12-14, print
+     * layers): they belong to the static art. Every other placeholder, every
+     * ticket_symbol_<id> and every conditional block is the holder's own content.
+     */
+    public const SHARED_PLACEHOLDERS = ['confcheckinname', 'coursefullname', 'courseshortname'];
+
+    /** @var string Attribute render() puts on the top-level elements of a holder's content (print layers). */
+    public const LAYER_ATTRIBUTE = 'data-confcheckin-layer';
+
+    /** @var string LAYER_ATTRIBUTE's value on a holder's content. */
+    public const LAYER_HOLDER = 'holder';
+
+    /**
      * The sitewide configured opening delimiter (e.g. `[[`), falling back to
      * DEFAULT_DELIMITER_START if the admin setting is unset or blank.
      *
@@ -469,12 +482,95 @@ class placeholder {
         global $CFG;
         require_once($CFG->libdir . '/classes/qrcode.php');
 
-        $qrcode = new \core_qrcode($qrtoken);
-        $png = $qrcode->getBarcodePngData(4, 4);
+        // TCPDF's QR encoder tries some of its eight masks in a random order (QR_FIND_FROM_RANDOM),
+        // so the same token gave a different picture on every render. Seeded from the token, a
+        // ticket's QR code is the same picture every time (2026-12-14): a reprint, the full badge
+        // and the details print layer all match. Reseeded afterwards so nothing else is affected.
+        mt_srand(crc32($qrtoken));
+        try {
+            $qrcode = new \core_qrcode($qrtoken);
+            $png = $qrcode->getBarcodePngData(4, 4);
+        } finally {
+            mt_srand();
+        }
 
         return '<img src="data:image/png;base64,' . base64_encode($png)
             . '" alt="" style="width:' . $px . 'px;height:' . $px . 'px;" />';
     }
+
+    /**
+     * Marks HTML as the holder's own content for the print layers (2026-12-14). Each top-level
+     * element gets LAYER_ATTRIBUTE (its whole subtree is the holder's), and each top-level run of
+     * text is wrapped in a <span> with it; a top-level <br> paints nothing and is left alone.
+     *
+     * Marking element by element keeps TCPDF's layout as it was, which these did not: two empty
+     * marks (an empty element takes the font size of where it stands, so one after a 7.5pt talk
+     * list in a 12pt cell made that line taller), and one span around a whole [[ifpresenter]]
+     * block (TCPDF stopped lining up the baselines of the lines inside it). HTML whose tags do not
+     * pair up inside $html is wrapped in one span instead.
+     *
+     * @param string $html Rendered HTML of the holder's content
+     * @return string
+     */
+    private static function mark_holder(string $html): string {
+        $attribute = self::LAYER_ATTRIBUTE . '="' . self::LAYER_HOLDER . '"';
+        $wrapped = '<span ' . $attribute . '>' . $html . '</span>';
+        $out = '';
+        $text = '';
+        $depth = 0;
+        // TCPDF turns a space just after an opening tag, or just before a closing one, into a
+        // no-break space, which changes where a line wraps. So a run's span leaves the spaces at
+        // its ends where TCPDF would have found them: a leading space goes inside only after an
+        // opening tag (an <img>, a <br>), where it was going to be a no-break space anyway.
+        $previous = '';
+        $flush = static function () use (&$out, &$text, &$previous, $attribute): void {
+            if (preg_match('/^(\s*)(.*?)(\s*)$/s', $text, $run) && trim(html_entity_decode($run[2])) !== '') {
+                $inside = $previous !== '' && $previous[1] !== '/';
+                $out .= ($inside ? '' : $run[1]) . '<span ' . $attribute . '>' . ($inside ? $run[1] : '') . $run[2]
+                    . '</span>' . $run[3];
+            } else {
+                $out .= $text;
+            }
+            $text = '';
+        };
+        foreach (preg_split('/(<[^>]*>)/', $html, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) as $part) {
+            if ($part[0] !== '<') {
+                if ($depth === 0) {
+                    $text .= $part;
+                } else {
+                    $out .= $part;
+                }
+                continue;
+            }
+            if ($depth === 0) {
+                $flush();
+            }
+            if (preg_match('/^<\//', $part)) {
+                if (--$depth < 0) {
+                    return $wrapped;
+                }
+            } else if (preg_match('/^<([a-z][a-z0-9]*)\b/i', $part, $tag)) {
+                $name = strtolower($tag[1]);
+                if ($depth === 0 && $name !== 'br') {
+                    $part = '<' . $tag[1] . ' ' . $attribute . substr($part, strlen($tag[1]) + 1);
+                }
+                if (!in_array($name, self::VOID_TAGS, true) && substr($part, -2) !== '/>') {
+                    $depth++;
+                }
+            }
+            $out .= $part;
+            if ($depth === 0) {
+                // The tag just before the next top-level run: an <img>, or the end of an element.
+                $previous = $part;
+            }
+        }
+        $flush();
+
+        return $depth === 0 ? $out : $wrapped;
+    }
+
+    /** @var string[] Tags with no closing tag (TCPDF's own list of self-closing tags). */
+    private const VOID_TAGS = ['area', 'base', 'basefont', 'br', 'hr', 'input', 'img', 'link', 'meta'];
 
     /**
      * Substitutes every delimited placeholder (e.g. `[[fullname]]`, using the
@@ -482,13 +578,20 @@ class placeholder {
      * delimiter_end()) in $content with its value in $context, or '' if $context
      * has no entry for that name.
      *
+     * With $marklayers (2026-12-14, print layers), each holder placeholder's value and each
+     * shown conditional block is marked as the holder's content (mark_holder()); pdf_document
+     * turns the marks into boundaries in the content stream. A placeholder inside a tag (an
+     * attribute value) is not marked: a tag cannot hold another.
+     *
      * @param string $content The template's raw HTML content
      * @param array $context Placeholder name => replacement HTML, from build_context()
+     * @param bool $marklayers Whether to mark the holder's content for the print layers
      * @return string The rendered HTML, ready for TCPDF's writeHTML()
      */
-    public static function render(string $content, array $context): string {
+    public static function render(string $content, array $context, bool $marklayers = false): string {
         $start = preg_quote(self::delimiter_start(), '/');
         $end = preg_quote(self::delimiter_end(), '/');
+        $wrap = static fn (string $html): string => $marklayers ? self::mark_holder($html) : $html;
 
         // Conditional blocks first (2026-12-14): [[ifpresenter]]...[[/ifpresenter]] keeps its
         // content when the context switch 'ifpresenter' is non-empty and drops it otherwise.
@@ -499,18 +602,36 @@ class placeholder {
             $show = ($context['if' . $name] ?? '') !== '';
             $content = preg_replace_callback(
                 '/' . $open . '(.*?)' . $close . '/s',
-                static fn (array $matches): string => $show ? $matches[1] : '',
+                static fn (array $matches): string => $show ? $wrap($matches[1]) : '',
                 $content
             );
             $content = preg_replace('/' . $open . '|' . $close . '/', '', $content);
         }
 
         $pattern = '/' . $start . '(\w+)' . $end . '/';
+        $subject = $content;
 
         return preg_replace_callback(
             $pattern,
-            static fn (array $matches): string => $context[$matches[1]] ?? '',
-            $content
+            static function (array $matches) use ($context, $marklayers, $wrap, $subject): string {
+                [$name, $offset] = [$matches[1][0], $matches[0][1]];
+                $value = $context[$name] ?? '';
+                if (!$marklayers || in_array($name, self::SHARED_PLACEHOLDERS, true)) {
+                    return $value;
+                }
+                $before = substr($subject, 0, $offset);
+                $lastopen = strrpos($before, '<');
+                $lastclose = strrpos($before, '>');
+                if ($lastopen !== false && ($lastclose === false || $lastopen > $lastclose)) {
+                    return $value;
+                }
+
+                return $wrap($value);
+            },
+            $content,
+            -1,
+            $count,
+            PREG_OFFSET_CAPTURE
         );
     }
 }
