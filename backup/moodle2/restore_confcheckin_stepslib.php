@@ -180,6 +180,57 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
     }
 
     /**
+     * Cleans a restored template's HTML like clean_text(), but keeps what a designed template
+     * needs and HTMLPurifier would drop (bug, 2026-12-14: a badge built on a test site arrived
+     * on production with every image gone):
+     *
+     * - an `<img>` whose src is an embedded raster image, data:image/png, jpeg or gif in base64
+     *   (no SVG, which can carry script). The tag is rebuilt from the checked parts only: the
+     *   src, width and height when they are a number with a unit, and a style holding only
+     *   width/height; alt is emptied and every other attribute dropped;
+     * - TCPDF's page break `<br pagebreak="true" />` (a template with a front and a back).
+     *
+     * Each kept tag is swapped for a random token, the rest goes through clean_text(), and the
+     * rebuilt tags go back in place of their tokens. A rebuilt tag holds only base64
+     * characters, digits, units and fixed text, so it cannot add markup wherever it lands.
+     *
+     * @param string $html The template HTML from the backup
+     * @return string Clean HTML
+     */
+    public static function clean_template_html(string $html): string {
+        $kept = [];
+        $token = 'CONFCHECKINKEEP' . random_string(12) . 'N';
+        $length = '[0-9]+(?:\.[0-9]+)?(?:mm|cm|pt|px|in|%)?';
+
+        $html = preg_replace_callback('/<img\b[^>]*>/i', function (array $match) use (&$kept, $token, $length): string {
+            $tag = $match[0];
+            if (!preg_match('~\ssrc\s*=\s*"(data:image/(?:png|jpeg|gif);base64,[A-Za-z0-9+/=\s]+)"~i', $tag, $src)) {
+                return $tag; // Not an embedded raster image: clean_text() decides.
+            }
+            $rebuilt = '<img src="' . preg_replace('/\s+/', '', $src[1]) . '"';
+            foreach (['width', 'height'] as $attribute) {
+                if (preg_match('/\s' . $attribute . '\s*=\s*"(' . $length . ')"/i', $tag, $value)) {
+                    $rebuilt .= ' ' . $attribute . '="' . $value[1] . '"';
+                }
+            }
+            if (preg_match('/\sstyle\s*=\s*"((?:\s*(?:width|height)\s*:\s*' . $length . '\s*;?)+)"/i', $tag, $style)) {
+                $rebuilt .= ' style="' . preg_replace('/\s+/', '', $style[1]) . '"';
+            }
+            $key = $token . count($kept) . 'X';
+            $kept[$key] = $rebuilt . ' alt="" />';
+            return $key;
+        }, $html);
+
+        $html = preg_replace_callback('/<br\s+pagebreak\s*=\s*"true"\s*\/?>/i', function () use (&$kept, $token): string {
+            $key = $token . count($kept) . 'X';
+            $kept[$key] = '<br pagebreak="true" />';
+            return $key;
+        }, $html);
+
+        return strtr(clean_text($html, FORMAT_HTML), $kept);
+    }
+
+    /**
      * Restores a badge/ticket/receipt/certificate template.
      *
      * @param array|stdClass $data The parsed template element
@@ -194,7 +245,7 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         // The template editor is trusted (managetemplates carries RISK_XSS); a backup file
         // is not, so its HTML is cleaned like any other untrusted HTML (preflight 3a,
         // 2026-12-05). The default templates come through unchanged.
-        $data->content = clean_text((string) ($data->content ?? ''), FORMAT_HTML);
+        $data->content = self::clean_template_html((string) ($data->content ?? ''));
         if (isset($data->presentationinfoformat)) {
             $data->presentationinfoformat = clean_text((string) $data->presentationinfoformat, FORMAT_HTML);
         }

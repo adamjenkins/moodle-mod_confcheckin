@@ -503,4 +503,118 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $this->assertSame('businesscard', $newtemplate->pagesize);
         $this->assertSame(4, (int) $newtemplate->pagemargin);
     }
+
+    /**
+     * A template's embedded raster images (data:image/png, jpeg, gif) and TCPDF page breaks
+     * survive restore; other data: URIs, and anything else HTMLPurifier refuses, still go
+     * (bug, 2026-12-14: the MoodleMoot Japan 2027 badge, built on a test site to be restored
+     * on production, arrived with every image stripped by clean_text()).
+     */
+    public function test_template_embedded_images_survive_restore(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQ'
+            . 'AAAABJRU5ErkJggg==';
+        $jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP////8=';
+        $now = time();
+        $DB->insert_record('confcheckin_template', (object) [
+            'confcheckin'   => $confcheckin->id,
+            'templatetype'  => 'badge',
+            'content'       => '<div><img src="' . $png . '" width="100mm" height="42mm" alt="Header"></div>'
+                . '<p>[[lastname]]</p><img src="' . $jpeg . '" style="width:20px;height:10px;" onerror="alert(1)">'
+                . '<img src="data:image/svg+xml;base64,PHN2Zy8+" width="5mm">'
+                . '<img src="data:text/html;base64,PHNjcmlwdD4=">'
+                . '<br pagebreak="true" /><p>Back</p>',
+            'contentformat' => FORMAT_HTML,
+            'timecreated'   => $now,
+            'timemodified'  => $now,
+        ]);
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $newconfcheckin = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
+        $content = $DB->get_field('confcheckin_template', 'content', ['confcheckin' => $newconfcheckin->id], MUST_EXIST);
+        $this->assertStringContainsString('<img src="' . $png . '" width="100mm" height="42mm" alt="" />', $content);
+        $this->assertStringContainsString('<img src="' . $jpeg . '" style="width:20px;height:10px;" alt="" />', $content);
+        $this->assertStringContainsString('<br pagebreak="true" />', $content);
+        $this->assertStringContainsString('<p>[[lastname]]</p>', $content);
+        $this->assertStringContainsString('<p>Back</p>', $content);
+        $this->assertStringNotContainsString('svg', $content);
+        $this->assertStringNotContainsString('text/html', $content);
+        $this->assertStringNotContainsString('onerror', $content);
+    }
+
+    /**
+     * An activity-level backup (not the whole course) carries the groups its ticket types
+     * name, so the group auto-grant still works after restoring only the activity into
+     * another course (bug, 2026-12-14: the MoodleMoot Japan 2027 registration activity,
+     * backed up alone, restored with every groupid cleared).
+     */
+    public function test_activity_backup_keeps_ticket_type_groups(): void {
+        global $CFG, $DB, $USER;
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $members = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'MAJ members']);
+        $hosts = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Moot hosts']);
+        $now = time();
+        foreach (
+            ['Member' => ['groupid' => $members->id], 'Host' => ['eligibilitygroupid' => $hosts->id,
+                'addtogroupid' => $members->id]] as $name => $fields
+        ) {
+            $DB->insert_record('confcheckin_tickettype', (object) ([
+                'confcheckin'  => $confcheckin->id,
+                'name'         => $name,
+                'price'        => '0.00',
+                'currency'     => 'JPY',
+                'sortorder'    => 0,
+                'visible'      => 1,
+                'soldcount'    => 0,
+                'timecreated'  => $now,
+                'timemodified' => $now,
+            ] + $fields));
+        }
+
+        $bc = new \backup_controller(
+            \backup::TYPE_1ACTIVITY,
+            $confcheckin->cmid,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $USER->id
+        );
+        $bc->get_plan()->get_setting('users')->set_value(false);
+        $bc->execute_plan();
+        $file = $bc->get_results()['backup_destination'];
+        $bc->destroy();
+        $backupid = 'confcheckin_activity_groups';
+        $file->extract_to_pathname(get_file_packer('application/vnd.moodle.backup'), make_backup_temp_directory($backupid));
+
+        $target = $this->getDataGenerator()->create_course();
+        $rc = new \restore_controller(
+            $backupid,
+            $target->id,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $USER->id,
+            \backup::TARGET_EXISTING_ADDING
+        );
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+
+        $newconfcheckin = $DB->get_record('confcheckin', ['course' => $target->id], '*', MUST_EXIST);
+        $types = $DB->get_records(
+            'confcheckin_tickettype',
+            ['confcheckin' => $newconfcheckin->id],
+            '',
+            'name, groupid, eligibilitygroupid, addtogroupid'
+        );
+        $groupnames = $DB->get_records_menu('groups', ['courseid' => $target->id], '', 'id, name');
+        $this->assertSame('MAJ members', $groupnames[$types['Member']->groupid] ?? null);
+        $this->assertSame('Moot hosts', $groupnames[$types['Host']->eligibilitygroupid] ?? null);
+        $this->assertSame('MAJ members', $groupnames[$types['Host']->addtogroupid] ?? null);
+    }
 }

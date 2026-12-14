@@ -128,6 +128,13 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         // Define id annotations.
         $ticket->annotate_ids('user', 'userid');
         $checkin->annotate_ids('user', 'scannedby');
+        // The groups a ticket type grants from, is limited to or adds holders to: a backup of
+        // the activity alone (not the whole course) then carries them, and restore maps or
+        // recreates them (bug, 2026-12-14: an activity backup restored with every group
+        // cleared). A whole-course backup carries all groups anyway.
+        $tickettype->annotate_ids('group', 'groupid');
+        $tickettype->annotate_ids('group', 'eligibilitygroupid');
+        $tickettype->annotate_ids('group', 'addtogroupid');
 
         // Define file annotations.
         $confcheckin->annotate_files('mod_confcheckin', 'intro', null);

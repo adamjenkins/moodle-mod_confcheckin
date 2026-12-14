@@ -50,6 +50,20 @@ at once").
   rewrites them to the restored types' ids. Test:
   `restore_confcheckin_test::test_template_ticket_symbol_placeholders_are_remapped`, which
   failed on the unfixed code with the old ids left in the restored template.
+- Restore stripped every image embedded in a template (`<img src="data:image/...">`), because
+  the restored HTML goes through `clean_text()` and HTMLPurifier allows no `data:` URIs; it also
+  dropped TCPDF's `<br pagebreak="true" />`. A designed badge made on one site arrived on
+  another with no artwork. `restore_confcheckin_activity_structure_step::clean_template_html()`
+  keeps embedded PNG, JPEG and GIF images (no SVG), rebuilt from their src, width, height and a
+  width/height-only style, and the page break; everything else is cleaned as before. Test:
+  `restore_confcheckin_test::test_template_embedded_images_survive_restore`, which failed on the
+  unfixed code with the restored template reduced to `<div></div><p>[[lastname]]</p>...`.
+- A backup of the activity alone (not the whole course) did not carry the groups its ticket
+  types use (`groupid`, `eligibilitygroupid`, `addtogroupid`), so after restoring it into
+  another course every group auto-grant and eligibility link was cleared. The backup now
+  annotates those groups, and restore creates or maps them. Test:
+  `restore_confcheckin_test::test_activity_backup_keeps_ticket_type_groups`, which failed on the
+  unfixed code with the restored `groupid` null.
 
 ## [0.1.7] - 2026-12-06
 
