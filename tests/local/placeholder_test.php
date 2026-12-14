@@ -443,4 +443,169 @@ final class placeholder_test extends advanced_testcase {
         $ticketcontext = placeholder::build_context($confcheckin, $tickettype, $ticket, $presenter, 'ticket');
         $this->assertSame('First Talk<br>Second Talk', $ticketcontext['presentationinfo']);
     }
+
+    /**
+     * A course with Conference submissions, a programme and a check-in linked to it, and one
+     * presenter with an accepted submission per title, plus a bystander without one.
+     *
+     * @param string[] $titles The presenter's submission titles, in submission order
+     * @return array{0: \stdClass, 1: \stdClass, 2: \stdClass, 3: \stdClass, 4: int[], 5: int, 6: \stdClass, 7: \stdClass}
+     *         [$confcheckin, $tickettype, $presenterticket, $presenter, $submissionids, $confprogramcmid,
+     *         $bystanderticket, $bystander]
+     */
+    private function create_presenter_fixture(array $titles): array {
+        global $DB;
+
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $confsubmissions = $this->getDataGenerator()->create_module('confsubmissions', ['course' => $course->id]);
+        $confsubmissionscm = get_coursemodule_from_instance('confsubmissions', $confsubmissions->id);
+        $confprogram = $this->getDataGenerator()->create_module('confprogram', [
+            'course'              => $course->id,
+            'confsubmissionscmid' => $confsubmissionscm->id,
+        ]);
+        $confprogramcm = get_coursemodule_from_instance('confprogram', $confprogram->id);
+        $confcheckin = $this->getDataGenerator()->create_module('confcheckin', [
+            'course'          => $course->id,
+            'confprogramcmid' => $confprogramcm->id,
+        ]);
+
+        $presenter = $this->getDataGenerator()->create_user(['lastname' => 'Yamada & "Co"', 'firstname' => 'Hana']);
+        $decider = $this->getDataGenerator()->create_user();
+        $submissionids = [];
+        foreach ($titles as $title) {
+            $id = (int) $DB->insert_record('confsubmissions_submission', (object) [
+                'confsubmissions' => $confsubmissions->id,
+                'userid'          => $presenter->id,
+                'title'           => $title,
+                'abstract'        => 'An abstract.',
+                'status'          => 'submitted',
+                'timecreated'     => time(),
+                'timemodified'    => time(),
+            ]);
+            \mod_confsubmissions\api::sync_speakers($id, [['userid' => $presenter->id]]);
+            \mod_confprogram\api::record_decision((int) $confprogram->id, $id, 'accept', 1, (int) $decider->id);
+            $submissionids[] = $id;
+        }
+
+        $tickettypeid = (int) $DB->insert_record('confcheckin_tickettype', (object) [
+            'confcheckin'  => $confcheckin->id,
+            'name'         => 'Conference',
+            'price'        => '0.00',
+            'currency'     => 'JPY',
+            'sortorder'    => 0,
+            'visible'      => 1,
+            'soldcount'    => 0,
+            'timecreated'  => time(),
+            'timemodified' => time(),
+        ]);
+        $tickettype = $DB->get_record('confcheckin_tickettype', ['id' => $tickettypeid], '*', MUST_EXIST);
+        $ticket = ticket_service::issue_free_ticket((int) $confcheckin->id, $tickettypeid, (int) $presenter->id);
+        $bystander = $this->getDataGenerator()->create_user();
+        $bystanderticket = ticket_service::issue_free_ticket((int) $confcheckin->id, $tickettypeid, (int) $bystander->id);
+
+        return [$confcheckin, $tickettype, $ticket, $presenter, $submissionids, (int) $confprogramcm->id,
+            $bystanderticket, $bystander];
+    }
+
+    /**
+     * [[ifpresenter]]...[[/ifpresenter]] prints its content, real HTML included, only for a
+     * holder who presents an accepted submission; holder data inside it is still escaped, and
+     * a stray tag prints nothing (owner, 2026-12-14: "is somebody a presenter or not? So is
+     * there a way of labeling, presenter ...").
+     */
+    public function test_ifpresenter_block_prints_only_for_presenters(): void {
+        $this->resetAfterTest();
+
+        [$confcheckin, $tickettype, $ticket, $presenter, , , $bystanderticket, $bystander] =
+            $this->create_presenter_fixture(['Talk one']);
+        $template = '<p>A</p>[[ifpresenter]]<div><img src="data:image/png;base64,iVBORw0KGgo=" alt="" />'
+            . '<b>PRESENTER</b> [[lastname]]: [[presentationinfo]]</div>[[/ifpresenter]]<p>B</p>';
+
+        $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $presenter, 'badge');
+        $this->assertSame(
+            '<p>A</p><div><img src="data:image/png;base64,iVBORw0KGgo=" alt="" />'
+                . '<b>PRESENTER</b> Yamada &amp; &quot;Co&quot;: Talk one</div><p>B</p>',
+            placeholder::render($template, $context)
+        );
+
+        $bystandercontext = placeholder::build_context($confcheckin, $tickettype, $bystanderticket, $bystander, 'badge');
+        $this->assertSame('<p>A</p><p>B</p>', placeholder::render($template, $bystandercontext));
+
+        // A stray tag prints nothing, for either holder; the text around it stays.
+        $this->assertSame('x y', placeholder::render('x [[ifpresenter]]y', $bystandercontext));
+        $this->assertSame('x y', placeholder::render('x [[ifpresenter]]y', $context));
+        $this->assertSame('x y', placeholder::render('x [[/ifpresenter]]y', $context));
+    }
+
+    /**
+     * {date}, {day}, {time} and {room} in the presentationinfo format come from Conference
+     * scheduler, in the holder's time zone; the list runs in start-time order with unscheduled
+     * talks last, whose schedule tokens are blank (owner, 2026-12-14: "a list of the
+     * presentation ... with perhaps dates and times").
+     */
+    public function test_presentationinfo_schedule_tokens_and_order(): void {
+        global $DB;
+        $this->resetAfterTest();
+        if (\core_component::get_component_directory('mod_confscheduler') === null) {
+            $this->markTestSkipped('mod_confscheduler is not installed.');
+        }
+        $this->setTimezone('Asia/Tokyo');
+
+        [$confcheckin, $tickettype, $ticket, $presenter, $ids, $confprogramcmid] =
+            $this->create_presenter_fixture(['Unscheduled talk', 'Second day talk', 'First day & talk']);
+        $scheduler = $this->getDataGenerator()->create_module('confscheduler', [
+            'course'          => $confcheckin->course,
+            'confprogramcmid' => $confprogramcmid,
+        ]);
+        $hall = \mod_confscheduler\api::add_room((int) $scheduler->id, 'Hall & A');
+        $room = \mod_confscheduler\api::add_room((int) $scheduler->id, 'Room 2');
+        // One talk on Sunday 7 March at 10:30 for 30 minutes, one on Saturday 6 March at 14:00 for 45, Tokyo time.
+        $sunday = make_timestamp(2027, 3, 7, 10, 30, 0, 'Asia/Tokyo');
+        $saturday = make_timestamp(2027, 3, 6, 14, 0, 0, 'Asia/Tokyo');
+        \mod_confscheduler\api::add_slot((int) $scheduler->id, [$room], $sunday, $sunday + 1800, $ids[1]);
+        \mod_confscheduler\api::add_slot((int) $scheduler->id, [$hall], $saturday, $saturday + 2700, $ids[2]);
+
+        $DB->insert_record('confcheckin_template', (object) [
+            'confcheckin'            => $confcheckin->id,
+            'templatetype'           => 'badge',
+            'content'                => '',
+            'contentformat'          => FORMAT_HTML,
+            'presentationinfoformat' => '{date}|{day}|{time}|{room}|{title}',
+            'timecreated'            => time(),
+            'timemodified'           => time(),
+        ]);
+        placeholder::forget_presentationinfo_format((int) $confcheckin->id, 'badge');
+
+        $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $presenter, 'badge');
+        $this->assertSame(
+            'Sat 6 Mar|Sat|14:00–14:45|Hall &amp; A|First day &amp; talk<br>'
+                . 'Sun 7 Mar|Sun|10:30–11:00|Room 2|Second day talk<br>'
+                . '||||Unscheduled talk',
+            $context['presentationinfo']
+        );
+    }
+
+    /**
+     * With no Conference scheduler in the course, the schedule tokens are blank and the list
+     * keeps its submission order, with no error.
+     */
+    public function test_presentationinfo_schedule_tokens_without_a_scheduler(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        [$confcheckin, $tickettype, $ticket, $presenter] = $this->create_presenter_fixture(['One', 'Two']);
+        $DB->insert_record('confcheckin_template', (object) [
+            'confcheckin'            => $confcheckin->id,
+            'templatetype'           => 'badge',
+            'content'                => '',
+            'contentformat'          => FORMAT_HTML,
+            'presentationinfoformat' => '[{date} {time} {room}] {title}',
+            'timecreated'            => time(),
+            'timemodified'           => time(),
+        ]);
+        placeholder::forget_presentationinfo_format((int) $confcheckin->id, 'badge');
+
+        $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $presenter, 'badge');
+        $this->assertSame('[  ] One<br>[  ] Two', $context['presentationinfo']);
+    }
 }

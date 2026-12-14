@@ -29,6 +29,18 @@ at once").
   postcard badge has room for its artwork.
 - `[[ticketid]]` and `[[ticketdate]]`, for receipts: the ticket's id as a receipt number, and the
   date it was issued (for a purchase, the payment date) as YYYY-MM-DD in the site's time zone.
+- `[[ifpresenter]] ... [[/ifpresenter]]`: a block printed only for a holder who presents at least one
+  accepted submission (the same test as `[[presentationinfo]]`), so a badge can carry a presenter
+  mark, image and talk list; for anyone else it prints nothing. Holder data inside is escaped as
+  everywhere else. Owner, 2026-12-14: "is somebody a presenter or not? So is there a way of
+  labeling, presenter and whatever presentation they have?"
+- `{date}`, `{day}`, `{time}` and `{room}` in the presentation info format, from Conference
+  scheduler (through `\mod_confprogram\local\schedule_info`, so nothing is needed when the
+  scheduler is not installed): "Sat 6 Mar", "Sat", "10:30–11:00" and the room, in the time zone
+  of whoever makes the PDF; blank for a talk not scheduled. Formats are lang strings
+  (`presentationdateformat`, `presentationdayformat`, `presentationtimeformat`,
+  `presentationtimerange`). `[[presentationinfo]]` now lists talks in start-time order,
+  unscheduled ones last in their previous order.
 - Bold: Noto Sans JP Bold (wght=700, SIL Open Font License 1.1, same source and conversion as
   the Regular) in `thirdparty/notosansjp/notosansjpb.*`, registered as the B and BI styles, so
   `<strong>`, `<b>` and headings print truly bold. `thirdpartylibs.xml` now names the whole

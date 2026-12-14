@@ -70,6 +70,14 @@ class placeholder {
     private const DEFAULT_PRESENTATIONINFO_FORMAT = '{title}';
 
     /**
+     * @var string[] Conditional blocks render() knows, `[[if<name>]]...[[/if<name>]]`
+     * (2026-12-14). A block's content stays when build_context() gives 'if<name>' a non-empty
+     * value and goes otherwise. 'presenter': the holder presents at least one accepted
+     * submission, the same test as [[presentationinfo]].
+     */
+    public const CONDITIONAL_BLOCKS = ['presenter'];
+
+    /**
      * The sitewide configured opening delimiter (e.g. `[[`), falling back to
      * DEFAULT_DELIMITER_START if the admin setting is unset or blank.
      *
@@ -217,6 +225,9 @@ class placeholder {
         $context['presentationinfo'] = $submissions
             ? self::render_presentationinfo($submissions, (int) $confcheckin->id, $templatetype)
             : '';
+        // The [[ifpresenter]] block's switch (render() never prints it: it removes every
+        // [[ifpresenter]] tag before substituting placeholders).
+        $context['ifpresenter'] = $submissions ? '1' : '';
 
         // One ticket_symbol_<id> per ticket type of this activity (MoodleMoot 2027 spec
         // item 4): the type's marker if this holder holds that type, '' otherwise.
@@ -277,15 +288,66 @@ class placeholder {
     private static function render_presentationinfo(array $submissions, int $confcheckinid, string $templatetype): string {
         $format = self::get_presentationinfo_format($confcheckinid, $templatetype);
 
+        // Each talk's place in Conference scheduler, if any, and the list in start-time order:
+        // scheduled talks first, earliest first; unscheduled ones after, in their own order.
+        $entries = [];
+        foreach (array_values($submissions) as $index => $submission) {
+            $schedule = \mod_confprogram\local\schedule_info::get_for_submission((int) $submission->id);
+            $entries[] = [
+                'submission' => $submission,
+                'schedule'   => !empty($schedule['starttime']) ? $schedule : null,
+                'index'      => $index,
+            ];
+        }
+        usort($entries, static function (array $a, array $b): int {
+            $astart = $a['schedule'] ? (int) $a['schedule']['starttime'] : PHP_INT_MAX;
+            $bstart = $b['schedule'] ? (int) $b['schedule']['starttime'] : PHP_INT_MAX;
+            return [$astart, $a['index']] <=> [$bstart, $b['index']];
+        });
+
         $rendered = array_map(
-            static fn (\stdClass $submission): string => strtr((string) $format, [
-                '{title}' => self::attribute_safe_text($submission->title),
-                '{track}' => self::track_name($submission),
-            ]),
-            $submissions
+            static fn (array $entry): string => strtr((string) $format, [
+                '{title}' => self::attribute_safe_text($entry['submission']->title),
+                '{track}' => self::track_name($entry['submission']),
+            ] + self::schedule_tokens($entry['schedule'])),
+            $entries
         );
 
         return implode('<br>', $rendered);
+    }
+
+    /**
+     * The {date}, {day}, {time} and {room} values of a presentationinfo line (2026-12-14), from
+     * a talk's Conference scheduler slot, in the time zone of the user making the PDF (like
+     * every userdate()). All four are '' for a talk that is not scheduled, or when
+     * mod_confscheduler is not installed. Formats are lang strings, so a Japanese PDF reads
+     * "3月6日(土)" and an English one "Sat 6 Mar"; the time is "10:30–11:00".
+     *
+     * @param array|null $schedule From \mod_confprogram\local\schedule_info::get_for_submission()
+     * @return array<string, string> Token => escaped text
+     */
+    private static function schedule_tokens(?array $schedule): array {
+        if ($schedule === null) {
+            return ['{date}' => '', '{day}' => '', '{time}' => '', '{room}' => ''];
+        }
+
+        $start = (int) $schedule['starttime'];
+        $end = (int) ($schedule['endtime'] ?? 0);
+        $timeformat = get_string('presentationtimeformat', 'confcheckin');
+        $time = userdate($start, $timeformat, 99, false);
+        if ($end > $start) {
+            $time = get_string('presentationtimerange', 'confcheckin', (object) [
+                'start' => $time,
+                'end'   => userdate($end, $timeformat, 99, false),
+            ]);
+        }
+
+        return [
+            '{date}' => s(userdate($start, get_string('presentationdateformat', 'confcheckin'), 99, true)),
+            '{day}'  => s(userdate($start, get_string('presentationdayformat', 'confcheckin'), 99, false)),
+            '{time}' => s($time),
+            '{room}' => self::attribute_safe_text((string) ($schedule['room'] ?? '')),
+        ];
     }
 
     /**
@@ -425,7 +487,25 @@ class placeholder {
      * @return string The rendered HTML, ready for TCPDF's writeHTML()
      */
     public static function render(string $content, array $context): string {
-        $pattern = '/' . preg_quote(self::delimiter_start(), '/') . '(\w+)' . preg_quote(self::delimiter_end(), '/') . '/';
+        $start = preg_quote(self::delimiter_start(), '/');
+        $end = preg_quote(self::delimiter_end(), '/');
+
+        // Conditional blocks first (2026-12-14): [[ifpresenter]]...[[/ifpresenter]] keeps its
+        // content when the context switch 'ifpresenter' is non-empty and drops it otherwise.
+        // Blocks do not nest; a stray opening or closing tag is removed, its text kept.
+        foreach (self::CONDITIONAL_BLOCKS as $name) {
+            $open = $start . 'if' . $name . $end;
+            $close = $start . '\/if' . $name . $end;
+            $show = ($context['if' . $name] ?? '') !== '';
+            $content = preg_replace_callback(
+                '/' . $open . '(.*?)' . $close . '/s',
+                static fn (array $matches): string => $show ? $matches[1] : '',
+                $content
+            );
+            $content = preg_replace('/' . $open . '|' . $close . '/', '', $content);
+        }
+
+        $pattern = '/' . $start . '(\w+)' . $end . '/';
 
         return preg_replace_callback(
             $pattern,

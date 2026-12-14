@@ -190,8 +190,14 @@ $string['placeholderheading'] = 'Template placeholders';
 $string['placeholderheading_desc'] = 'Controls the delimiter organisers use to mark a placeholder field (e.g. attendee name, QR code) inside a badge/ticket/receipt/certificate template.';
 $string['pluginadministration'] = 'Conference check-in administration';
 $string['pluginname'] = 'Conference check-in';
+$string['presentationdateformat'] = '%a %d %b';
+$string['presentationdayformat'] = '%a';
 $string['presentationinfoformat'] = 'Presentation info format';
-$string['presentationinfoformat_help'] = 'Controls what [[presentationinfo]] shows for this template type, and how: this format is applied once per accepted submission an eligible presenter is presenting, then joined with a line break. Use {title} and/or {track} (note the single braces -- different from the [[ ]] placeholder delimiter above) inside it, e.g. "<strong>{title}</strong> ({track})". Leave blank to just show the title. A submission with no track leaves {track} blank, so a fixed "(...)" you type around it will still show as empty parentheses.';
+$string['presentationinfoformat_help'] = 'Controls what [[presentationinfo]] shows for this template type, and how: this format is applied once per accepted submission an eligible presenter is presenting, then joined with a line break. Use {title} and/or {track} (note the single braces -- different from the [[ ]] placeholder delimiter above) inside it, e.g. "<strong>{title}</strong> ({track})". Leave blank to just show the title. A submission with no track leaves {track} blank, so a fixed "(...)" you type around it will still show as empty parentheses.
+
+When Conference scheduler has the talk scheduled, {date} (e.g. Sat 6 Mar), {day} (Sat), {time} (10:30–11:00) and {room} print its date, weekday, time and room, in the time zone of whoever makes the PDF; for an unscheduled talk they are blank. The list runs in start-time order, unscheduled talks last.';
+$string['presentationtimeformat'] = '%H:%M';
+$string['presentationtimerange'] = '{$a->start}–{$a->end}';
 $string['presenteronly'] = 'Presenter-only';
 $string['presenteronly_help'] = 'Restrict this ticket type to users who are a listed speaker (by their Moodle account) on at least one submission accepted by the linked Conference program activity.';
 $string['price'] = 'Price';
@@ -246,6 +252,8 @@ $string['templatecontent'] = 'Template content';
 $string['templatecontent_help'] = 'See the list of available placeholders shown above this form. Any placeholder not recognised is simply removed when the PDF is generated.
 
 The ticketid and ticketdate placeholders print the ticket\'s number and the date it was issued (for a bought ticket, the payment date) as YYYY-MM-DD, for receipts.
+
+[[ifpresenter]] ... [[/ifpresenter]] prints what is between the two tags (text, HTML, images, placeholders) only for a holder who presents at least one accepted submission, and nothing for anyone else.
 
 The lastname and firstname placeholders (and lastnamephonetic and firstnamephonetic) print one profile name field each, so a template can set the name order whatever language the PDF is made in; fullname follows that language.
 
