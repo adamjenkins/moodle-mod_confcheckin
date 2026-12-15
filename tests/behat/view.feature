@@ -40,7 +40,7 @@ Feature: The Conference check-in page offers each role its own actions
   Scenario: A teacher sets a template's page size and margin
     Given I am on the "cc1" "Activity" page logged in as "teacher1"
     And I follow "Manage badge/ticket/receipt/certificate templates"
-    Then the field "Page size" matches value "Postcard, 100 × 150 mm (portrait)"
+    Then the field "Page size" matches value "Japanese postcard (hagaki), 100 × 148 mm (portrait)"
     And the field "Page margin (mm)" matches value "6"
     And I should see "[[affiliation]]"
     When I set the following fields to these values:

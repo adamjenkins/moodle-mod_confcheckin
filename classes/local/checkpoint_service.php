@@ -129,10 +129,14 @@ class checkpoint_service {
             'countsforattendance' => empty($data->countsforattendance) ? 0 : 1,
             'timemodified'        => $now,
         ];
+        // The id is bound to this activity before the transaction opens, so a refused id
+        // throws without rolling back a transaction (as in delete()).
+        if (!empty($data->id)) {
+            $record->id = self::get_in_instance($confcheckinid, (int) $data->id)->id;
+        }
         $transaction = $DB->start_delegated_transaction();
         try {
-            if (!empty($data->id)) {
-                $record->id = self::get_in_instance($confcheckinid, (int) $data->id)->id;
+            if (!empty($record->id)) {
                 $DB->update_record('confcheckin_checkpoint', $record);
             } else {
                 $record->sortorder = (int) $DB->get_field_sql(
