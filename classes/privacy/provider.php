@@ -243,9 +243,16 @@ class provider implements
             'origin'       => 'privacy:metadata:confcheckin_ticket:origin',
             'qrtoken'      => 'privacy:metadata:confcheckin_ticket:qrtoken',
             'note'         => 'privacy:metadata:confcheckin_ticket:note',
+            'sponsorid'    => 'privacy:metadata:confcheckin_ticket:sponsorid',
+            'grantedby'    => 'privacy:metadata:confcheckin_ticket:grantedby',
             'timecreated'  => 'privacy:metadata:confcheckin_ticket:timecreated',
             'timemodified' => 'privacy:metadata:confcheckin_ticket:timemodified',
         ], 'privacy:metadata:confcheckin_ticket');
+
+        $collection->add_database_table('confcheckin_sponsor_staff', [
+            'sponsorid' => 'privacy:metadata:confcheckin_sponsor_staff:sponsorid',
+            'userid'    => 'privacy:metadata:confcheckin_sponsor_staff:userid',
+        ], 'privacy:metadata:confcheckin_sponsor_staff');
 
         $collection->add_database_table('confcheckin_checkin', [
             'scannedby'   => 'privacy:metadata:confcheckin_checkin:scannedby',
@@ -300,6 +307,8 @@ class provider implements
                 . get_string('report:tab:notyet', 'confcheckin'),
             'checkpointturnedaway' => get_string('checkpointreport', 'confcheckin') . ': '
                 . get_string('report:tab:turnedaway', 'confcheckin'),
+            'sponsors'             => get_string('managesponsors', 'confcheckin'),
+            'sponsorgrants'        => get_string('sponsorgrants', 'confcheckin'),
         ];
         foreach (array_table::preference_names() as $key => $name) {
             $value = get_user_preferences($name, null, $userid);
@@ -366,6 +375,16 @@ class provider implements
                  WHERE s.userid = :userid OR s.scannedby = :scannedby";
         $contextlist->add_from_sql($scansql, ['contextlevel' => CONTEXT_MODULE, 'userid' => $userid, 'scannedby' => $userid]);
 
+        // A sponsor's staff, and the guest tickets they gave (2026-12-15).
+        $sponsorsql = "SELECT ctx.id
+                  FROM {confcheckin_sponsor} sp
+                  JOIN {course_modules} cm ON cm.instance = sp.confcheckin
+                  JOIN {modules} m ON m.id = cm.module AND m.name = 'confcheckin'
+                  JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
+                 WHERE EXISTS (SELECT 1 FROM {confcheckin_sponsor_staff} st WHERE st.sponsorid = sp.id AND st.userid = :userid)
+                    OR EXISTS (SELECT 1 FROM {confcheckin_ticket} t WHERE t.sponsorid = sp.id AND t.grantedby = :grantedby)";
+        $contextlist->add_from_sql($sponsorsql, ['contextlevel' => CONTEXT_MODULE, 'userid' => $userid, 'grantedby' => $userid]);
+
         $scannedbysql = "SELECT ctx.id
                   FROM {confcheckin_checkin} chk
                   JOIN {confcheckin_ticket} t ON t.id = chk.ticketid
@@ -421,6 +440,18 @@ class provider implements
         $userlist->add_from_sql(
             'scannedby',
             'SELECT scannedby FROM {confcheckin_scan} WHERE confcheckin = :confcheckin',
+            ['confcheckin' => $cm->instance]
+        );
+        $userlist->add_from_sql(
+            'userid',
+            'SELECT st.userid FROM {confcheckin_sponsor_staff} st
+               JOIN {confcheckin_sponsor} sp ON sp.id = st.sponsorid
+              WHERE sp.confcheckin = :confcheckin',
+            ['confcheckin' => $cm->instance]
+        );
+        $userlist->add_from_sql(
+            'grantedby',
+            'SELECT grantedby FROM {confcheckin_ticket} WHERE confcheckin = :confcheckin AND grantedby IS NOT NULL',
             ['confcheckin' => $cm->instance]
         );
 
@@ -547,6 +578,39 @@ class provider implements
                     'timecreated' => \core_privacy\local\request\transform::datetime($scan->timecreated),
                 ];
             };
+            // A sponsor's staff: the sponsors they give for, and when they gave guest tickets, never
+            // to whom (owner, 2026-12-15: "we don't give lists to sponsors, ever").
+            $sponsornames = $DB->get_records_menu('confcheckin_sponsor', ['confcheckin' => $cm->instance], '', 'id, name');
+            $staffof = $DB->get_fieldset_sql(
+                'SELECT st.sponsorid FROM {confcheckin_sponsor_staff} st
+                   JOIN {confcheckin_sponsor} sp ON sp.id = st.sponsorid
+                  WHERE sp.confcheckin = ? AND st.userid = ?',
+                [$cm->instance, $user->id]
+            );
+            $given = $DB->get_records_select(
+                'confcheckin_ticket',
+                'confcheckin = ? AND grantedby = ?',
+                [$cm->instance, $user->id],
+                'timecreated',
+                'id, sponsorid, timecreated'
+            );
+            if ($staffof || $given) {
+                $writecontextdataonce();
+                $sponsorname = fn($sponsorid) => isset($sponsornames[$sponsorid])
+                    ? format_string($sponsornames[$sponsorid], true, ['context' => $context])
+                    : null;
+                writer::with_context($context)->export_data(
+                    [get_string('privacy:metadata:confcheckin_sponsor_staff', 'confcheckin')],
+                    (object) [
+                        'sponsorstaffof'    => array_values(array_map($sponsorname, $staffof)),
+                        'guestticketsgiven' => array_values(array_map(fn($ticket) => (object) [
+                            'sponsor'     => $sponsorname($ticket->sponsorid),
+                            'timecreated' => \core_privacy\local\request\transform::datetime($ticket->timecreated),
+                        ], $given)),
+                    ]
+                );
+            }
+
             $ownscans = $DB->get_records('confcheckin_scan', ['confcheckin' => $cm->instance, 'userid' => $user->id], 'id');
             if ($ownscans) {
                 $writecontextdataonce();
@@ -632,6 +696,11 @@ class provider implements
         $DB->delete_records('confcheckin_ticket', ['confcheckin' => $cm->instance]);
         $DB->delete_records('confcheckin_pass', ['confcheckin' => $cm->instance]);
         $DB->delete_records('confcheckin_scan', ['confcheckin' => $cm->instance]);
+        $sponsorids = $DB->get_fieldset_select('confcheckin_sponsor', 'id', 'confcheckin = ?', [$cm->instance]);
+        if ($sponsorids) {
+            [$spsql, $spparams] = $DB->get_in_or_equal($sponsorids);
+            $DB->delete_records_select('confcheckin_sponsor_staff', "sponsorid $spsql", $spparams);
+        }
 
         // Ticket rows were removed without revoke_ticket()'s per-ticket decrement,
         // so recompute soldcount from what actually remains (FABLE.md review,
@@ -692,11 +761,17 @@ class provider implements
                 'userid'      => $user->id,
             ]);
             // Scans of the person go; scans they only made for others stay, as check-ins they
-            // made always did (this class's docblock).
+            // made always did (this class's docblock). So does grantedby on a guest ticket they
+            // gave; their place on a sponsor's staff goes.
             $DB->delete_records('confcheckin_scan', [
                 'confcheckin' => $cm->instance,
                 'userid'      => $user->id,
             ]);
+            $DB->delete_records_select(
+                'confcheckin_sponsor_staff',
+                'userid = ? AND sponsorid IN (SELECT id FROM {confcheckin_sponsor} WHERE confcheckin = ?)',
+                [$user->id, $cm->instance]
+            );
 
             // See delete_data_for_all_users_in_context()'s matching comment.
             \mod_confcheckin\local\ticket_service::recount_soldcount((int) $cm->instance);
@@ -751,6 +826,11 @@ class provider implements
         $DB->delete_records_select('confcheckin_ticket', "confcheckin = :confcheckin AND userid $insql", $params);
         $DB->delete_records_select('confcheckin_pass', "confcheckin = :confcheckin AND userid $insql", $params);
         $DB->delete_records_select('confcheckin_scan', "confcheckin = :confcheckin AND userid $insql", $params);
+        $DB->delete_records_select(
+            'confcheckin_sponsor_staff',
+            "userid $insql AND sponsorid IN (SELECT id FROM {confcheckin_sponsor} WHERE confcheckin = :confcheckin)",
+            $params
+        );
 
         // See delete_data_for_all_users_in_context()'s matching comment.
         \mod_confcheckin\local\ticket_service::recount_soldcount((int) $cm->instance);

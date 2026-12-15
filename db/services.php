@@ -53,6 +53,20 @@ $functions = [
         'ajax'         => true,
         'capabilities' => 'mod/confcheckin:scancheckin, mod/confcheckin:admitwalkin',
     ],
+    'mod_confcheckin_sponsor_grant_ticket' => [
+        'classname'    => 'mod_confcheckin\external\sponsor_grant_ticket',
+        'description'  => 'Gives the sponsor\'s guest ticket to the person whose badge was just scanned.',
+        'type'         => 'write',
+        'ajax'         => true,
+        'capabilities' => 'mod/confcheckin:grantsponsorticket',
+    ],
+    'mod_confcheckin_sponsor_undo_ticket' => [
+        'classname'    => 'mod_confcheckin\external\sponsor_undo_ticket',
+        'description'  => 'Takes back the sponsor\'s guest ticket of the person whose badge was just scanned.',
+        'type'         => 'write',
+        'ajax'         => true,
+        'capabilities' => 'mod/confcheckin:grantsponsorticket',
+    ],
     'mod_confcheckin_toggle_tickettype_visible' => [
         'classname'    => 'mod_confcheckin\external\toggle_tickettype_visible',
         'description'  => 'Sets a ticket type\'s visible flag, for the quick-toggle switch on the Manage ticket types page.',

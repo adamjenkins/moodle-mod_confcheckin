@@ -139,7 +139,11 @@ class scan_service {
 
         $userid = (int) $pass->userid;
         $scanid = self::record($confcheckinid, $checkpoint, $userid, (int) $admitting->id, $scannedby, 'admitted', $now);
-        return self::result('admitted', get_string('scan:admitted', 'confcheckin', $typename), $name, '', 0, $scanid);
+        // A sponsor's guest (owner, 2026-12-15: "this is a guest of so-and-so").
+        $detail = $admitting->sponsorname !== null
+            ? get_string('scan:guestof', 'confcheckin', self::type_name($admitting->sponsorname, $context))
+            : '';
+        return self::result('admitted', get_string('scan:admitted', 'confcheckin', $typename), $name, $detail, 0, $scanid);
     }
 
     /**
@@ -166,9 +170,10 @@ class scan_service {
     public static function tickets_of(int $confcheckinid, int $userid): array {
         global $DB;
         return array_values($DB->get_records_sql(
-            'SELECT t.id, t.tickettypeid, t.origin, tt.name AS typename
+            'SELECT t.id, t.tickettypeid, t.origin, tt.name AS typename, sp.name AS sponsorname
                FROM {confcheckin_ticket} t
                JOIN {confcheckin_tickettype} tt ON tt.id = t.tickettypeid
+          LEFT JOIN {confcheckin_sponsor} sp ON sp.id = t.sponsorid
               WHERE t.confcheckin = ? AND t.userid = ?
            ORDER BY tt.sortorder, t.id',
             [$confcheckinid, $userid]
@@ -229,7 +234,12 @@ class scan_service {
      */
     public static function door_types(\stdClass $checkpoint, \context $context): array {
         global $DB;
-        $types = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $checkpoint->confcheckin], 'sortorder, id', 'id, name');
+        $types = $DB->get_records(
+            'confcheckin_tickettype',
+            ['confcheckin' => $checkpoint->confcheckin],
+            'sortorder, id',
+            'id, name'
+        );
         $result = [];
         foreach ($types as $type) {
             if (checkpoint_service::admits($checkpoint, (int) $type->id)) {
@@ -328,7 +338,15 @@ class scan_service {
             ['note' => $note === '' ? null : $note]
         );
         $user = \core_user::get_user((int) $pass->userid);
-        $scanid = self::record((int) $confcheckin->id, $checkpoint, (int) $pass->userid, (int) $ticket->id, $by, 'admitted', time());
+        $scanid = self::record(
+            (int) $confcheckin->id,
+            $checkpoint,
+            (int) $pass->userid,
+            (int) $ticket->id,
+            $by,
+            'admitted',
+            time()
+        );
         $title = get_string('scan:doorticket', 'confcheckin', self::type_name($tickettype->name, $context));
         return self::result('admitted', $title, $user ? fullname($user) : '', '', 0, $scanid);
     }

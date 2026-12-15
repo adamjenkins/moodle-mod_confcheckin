@@ -142,6 +142,12 @@ function confcheckin_delete_instance($id) {
     $DB->delete_records('confcheckin_pass', ['confcheckin' => $id]);
     $DB->delete_records('confcheckin_scan', ['confcheckin' => $id]);
     \mod_confcheckin\local\checkpoint_service::delete_all((int) $id);
+    $sponsorids = $DB->get_fieldset_select('confcheckin_sponsor', 'id', 'confcheckin = ?', [$id]);
+    if ($sponsorids) {
+        [$insql, $inparams] = $DB->get_in_or_equal($sponsorids);
+        $DB->delete_records_select('confcheckin_sponsor_staff', "sponsorid $insql", $inparams);
+    }
+    $DB->delete_records('confcheckin_sponsor', ['confcheckin' => $id]);
     $DB->delete_records('confcheckin_promocode', ['confcheckin' => $id]);
     $DB->delete_records('confcheckin_tickettype', ['confcheckin' => $id]);
     $DB->delete_records('confcheckin_template', ['confcheckin' => $id]);
@@ -336,6 +342,12 @@ function confcheckin_reset_userdata($data) {
             $DB->delete_records_select('confcheckin_ticket', "confcheckin $insql", $params);
             $DB->delete_records_select('confcheckin_pass', "confcheckin $insql", $params);
             $DB->delete_records_select('confcheckin_scan', "confcheckin $insql", $params);
+            // A sponsor's staff are people of this run of the course; the sponsors themselves stay.
+            $DB->delete_records_select(
+                'confcheckin_sponsor_staff',
+                "sponsorid IN (SELECT id FROM {confcheckin_sponsor} WHERE confcheckin $insql)",
+                $params
+            );
             $DB->set_field_select('confcheckin_tickettype', 'soldcount', 0, "confcheckin $insql", $params);
             $DB->set_field_select('confcheckin_promocode', 'timesused', 0, "confcheckin $insql", $params);
         }

@@ -1,0 +1,279 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_confcheckin\local;
+
+/**
+ * Sponsors' guest tickets (owner, 2026-12-15: "when the sponsor opens it and scans their guest's
+ * QR code, then that gives the sponsor guest ticket to that member"). The API a later
+ * sponsor-facing plugin calls: grant() and undo() check the right themselves (capability
+ * mod/confcheckin:grantsponsorticket, and being on the sponsor's staff or managing ticket
+ * types), bind the sponsor and the pass to the activity, and answer about one person only.
+ *
+ * Hard rule (owner, 2026-12-15: "we don't give lists to sponsors, ever"): nothing here, and no
+ * page or web service sponsor staff can reach, lists attendees or grants. After a scan they see
+ * the name of the person in front of them and the result. A grant can be undone by the sponsor's
+ * staff within UNDO_SECONDS (from the result, or by scanning the same person again), by an
+ * organiser at any time. Organisers see every grant on sponsors.php.
+ *
+ * @package    mod_confcheckin
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class sponsor_grant {
+    /** @var int How long sponsor staff may undo a grant (owner: "within 30 minutes"). */
+    public const UNDO_SECONDS = 30 * MINSECS;
+
+    /**
+     * A sponsor of this activity.
+     *
+     * @param int $confcheckinid The instance whose capability the caller checked
+     * @param int $sponsorid The sponsor id from the request
+     * @return \stdClass
+     * @throws \moodle_exception error:invalidsponsor for an id of another activity, or none
+     */
+    public static function get_in_instance(int $confcheckinid, int $sponsorid): \stdClass {
+        global $DB;
+        $sponsor = $DB->get_record('confcheckin_sponsor', ['id' => $sponsorid, 'confcheckin' => $confcheckinid]);
+        if (!$sponsor) {
+            throw new \moodle_exception('error:invalidsponsor', 'confcheckin');
+        }
+        return $sponsor;
+    }
+
+    /**
+     * Whether a user may give this sponsor's guest tickets: the capability, and on the sponsor's
+     * staff or managing ticket types (an organiser).
+     *
+     * @param \context_module $context The activity context
+     * @param \stdClass $sponsor The sponsor
+     * @param int $userid The user
+     * @return bool
+     */
+    public static function can_grant(\context_module $context, \stdClass $sponsor, int $userid): bool {
+        global $DB;
+        if (!has_capability('mod/confcheckin:grantsponsorticket', $context, $userid)) {
+            return false;
+        }
+        return self::is_organiser($context, $userid)
+            || $DB->record_exists('confcheckin_sponsor_staff', ['sponsorid' => $sponsor->id, 'userid' => $userid]);
+    }
+
+    /**
+     * The sponsors of an activity a user may give tickets for (their names only, for the page's
+     * chooser).
+     *
+     * @param \context_module $context The activity context
+     * @param int $confcheckinid The confcheckin instance id
+     * @param int $userid The user
+     * @return \stdClass[] Keyed by id
+     */
+    public static function sponsors_for(\context_module $context, int $confcheckinid, int $userid): array {
+        global $DB;
+        $sponsors = $DB->get_records('confcheckin_sponsor', ['confcheckin' => $confcheckinid], 'name, id');
+        return array_filter($sponsors, fn($sponsor) => self::can_grant($context, $sponsor, $userid));
+    }
+
+    /**
+     * Gives the sponsor's guest ticket to the person whose pass was scanned.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \stdClass $confcheckin The activity
+     * @param int $sponsorid The sponsor, bound to the activity here
+     * @param string $token The scanned pass token
+     * @param int $by The sponsor's staff member (or an organiser)
+     * @return array The result: outcome, colour, title, name, detail, canundo
+     */
+    public static function grant($cm, \stdClass $confcheckin, int $sponsorid, string $token, int $by): array {
+        global $DB;
+
+        [$context, $sponsor, $tickettype] = self::require_access($cm, $confcheckin, $sponsorid, $by);
+        try {
+            $pass = pass_service::find_for_instance((int) $confcheckin->id, $token);
+        } catch (\moodle_exception $e) {
+            $outcome = $e->errorcode === 'error:qrtokenwrongevent' ? 'wrongevent' : 'unknown';
+            return self::result($outcome, get_string('scan:' . $outcome, 'confcheckin'));
+        }
+        $user = \core_user::get_user((int) $pass->userid);
+        $name = $user ? fullname($user) : '';
+        $typename = format_string($tickettype->name, true, ['context' => $context, 'escape' => false]);
+
+        $existing = self::guest_ticket($sponsor, (int) $pass->userid);
+        if ($existing) {
+            return self::result(
+                'already',
+                get_string('sponsor:already', 'confcheckin', $typename),
+                $name,
+                '',
+                self::may_undo($context, $existing, $by)
+            );
+        }
+        if ($DB->record_exists('confcheckin_ticket', ['tickettypeid' => $tickettype->id, 'userid' => $pass->userid])) {
+            return self::result('hasticket', get_string('sponsor:hasticket', 'confcheckin', $typename), $name);
+        }
+
+        // One grant at a time per sponsor, so the allowance cannot be overrun by two phones.
+        $lock = \core\lock\lock_config::get_lock_factory('mod_confcheckin')->get_lock('sponsor_' . $sponsor->id, 10);
+        if (!$lock) {
+            throw new \moodle_exception('error:sponsorbusy', 'confcheckin');
+        }
+        try {
+            $given = $DB->count_records('confcheckin_ticket', ['sponsorid' => $sponsor->id]);
+            if ($sponsor->allowance !== null && $given >= (int) $sponsor->allowance) {
+                return self::result('allowanceused', get_string('sponsor:allowanceused', 'confcheckin'), $name);
+            }
+            ticket_service::issue_special_ticket(
+                (int) $confcheckin->id,
+                (int) $tickettype->id,
+                (int) $pass->userid,
+                'sponsor',
+                ['sponsorid' => (int) $sponsor->id, 'grantedby' => $by]
+            );
+        } finally {
+            $lock->release();
+        }
+        return self::result('granted', get_string('sponsor:granted', 'confcheckin', $typename), $name, '', true);
+    }
+
+    /**
+     * Takes back the sponsor's guest ticket of the person whose pass was scanned: sponsor staff
+     * within UNDO_SECONDS of the grant, an organiser at any time.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \stdClass $confcheckin The activity
+     * @param int $sponsorid The sponsor, bound to the activity here
+     * @param string $token The scanned pass token
+     * @param int $by The sponsor's staff member (or an organiser)
+     * @return array The result, as grant()
+     */
+    public static function undo($cm, \stdClass $confcheckin, int $sponsorid, string $token, int $by): array {
+        [$context, $sponsor] = self::require_access($cm, $confcheckin, $sponsorid, $by);
+        try {
+            $pass = pass_service::find_for_instance((int) $confcheckin->id, $token);
+        } catch (\moodle_exception $e) {
+            return self::result('unknown', get_string('scan:unknown', 'confcheckin'));
+        }
+        $user = \core_user::get_user((int) $pass->userid);
+        $name = $user ? fullname($user) : '';
+        $ticket = self::guest_ticket($sponsor, (int) $pass->userid);
+        if (!$ticket) {
+            return self::result('nothingtoundo', get_string('sponsor:nothingtoundo', 'confcheckin'), $name);
+        }
+        if (!self::may_undo($context, $ticket, $by)) {
+            return self::result('toolate', get_string('sponsor:toolate', 'confcheckin'), $name);
+        }
+        ticket_service::revoke_ticket((int) $ticket->id);
+        return self::result('undone', get_string('sponsor:undone', 'confcheckin'), $name);
+    }
+
+    /**
+     * Checks the right to act for a sponsor, and binds it to the activity.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \stdClass $confcheckin The activity
+     * @param int $sponsorid The sponsor id from the request
+     * @param int $by The user
+     * @return array [context, sponsor, its ticket type]
+     * @throws \moodle_exception error:invalidsponsor, error:notsponsorstaff, or the capability
+     */
+    protected static function require_access($cm, \stdClass $confcheckin, int $sponsorid, int $by): array {
+        global $DB;
+        $context = \context_module::instance($cm->id);
+        require_capability('mod/confcheckin:grantsponsorticket', $context, $by);
+        $sponsor = self::get_in_instance((int) $confcheckin->id, $sponsorid);
+        if (!self::can_grant($context, $sponsor, $by)) {
+            throw new \moodle_exception('error:notsponsorstaff', 'confcheckin');
+        }
+        $tickettype = $DB->get_record(
+            'confcheckin_tickettype',
+            ['id' => $sponsor->tickettypeid, 'confcheckin' => $confcheckin->id],
+            '*',
+            MUST_EXIST
+        );
+        return [$context, $sponsor, $tickettype];
+    }
+
+    /**
+     * The person's guest ticket from this sponsor, if any.
+     *
+     * @param \stdClass $sponsor The sponsor
+     * @param int $userid The person
+     * @return \stdClass|null
+     */
+    protected static function guest_ticket(\stdClass $sponsor, int $userid): ?\stdClass {
+        global $DB;
+        $tickets = $DB->get_records('confcheckin_ticket', ['sponsorid' => $sponsor->id, 'userid' => $userid], 'id', '*', 0, 1);
+        return $tickets ? reset($tickets) : null;
+    }
+
+    /**
+     * Whether a user may undo a grant now: an organiser always, sponsor staff within the window.
+     *
+     * @param \context_module $context The activity context
+     * @param \stdClass $ticket The guest ticket
+     * @param int $userid The user
+     * @return bool
+     */
+    protected static function may_undo(\context_module $context, \stdClass $ticket, int $userid): bool {
+        return self::is_organiser($context, $userid) || (int) $ticket->timecreated >= time() - self::UNDO_SECONDS;
+    }
+
+    /**
+     * Whether a user manages the activity's ticket types (and so its sponsors).
+     *
+     * @param \context_module $context The activity context
+     * @param int $userid The user
+     * @return bool
+     */
+    protected static function is_organiser(\context_module $context, int $userid): bool {
+        return has_capability('mod/confcheckin:managetickettypes', $context, $userid);
+    }
+
+    /**
+     * A result about one person: never a list.
+     *
+     * @param string $outcome granted, already, hasticket, allowanceused, undone, nothingtoundo,
+     *     toolate, unknown or wrongevent
+     * @param string $title The big line
+     * @param string $name The person's name, or ''
+     * @param string $detail A smaller line, or ''
+     * @param bool $canundo Whether an Undo is offered
+     * @return array
+     */
+    protected static function result(
+        string $outcome,
+        string $title,
+        string $name = '',
+        string $detail = '',
+        bool $canundo = false
+    ): array {
+        $colours = [
+            'granted'       => 'green',
+            'undone'        => 'green',
+            'already'       => 'amber',
+            'hasticket'     => 'amber',
+            'nothingtoundo' => 'amber',
+        ];
+        return [
+            'outcome' => $outcome,
+            'colour'  => $colours[$outcome] ?? 'red',
+            'title'   => $title,
+            'name'    => $name,
+            'detail'  => $detail,
+            'canundo' => $canundo,
+        ];
+    }
+}

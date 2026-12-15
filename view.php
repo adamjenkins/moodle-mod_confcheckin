@@ -92,6 +92,10 @@ if (has_capability('mod/confcheckin:managetickettypes', $context)) {
         new moodle_url('/mod/confcheckin/checkpoints.php', ['id' => $cm->id]),
         get_string('managecheckpoints', 'confcheckin')
     );
+    $links[] = html_writer::link(
+        new moodle_url('/mod/confcheckin/sponsors.php', ['id' => $cm->id]),
+        get_string('managesponsors', 'confcheckin')
+    );
 }
 if (has_capability('mod/confcheckin:managetemplates', $context)) {
     $links[] = html_writer::link(
@@ -125,6 +129,13 @@ if (has_capability('mod/confcheckin:downloadbadges', $context)) {
             get_string('printbadgelayer' . $layer, 'confcheckin')
         ) . ' ' . $OUTPUT->help_icon('printbadgelayers', 'confcheckin');
     }
+}
+// The sponsor page, for a sponsor's staff (and organisers, when there are sponsors).
+if (\mod_confcheckin\local\sponsor_grant::sponsors_for($context, (int) $confcheckin->id, (int) $USER->id)) {
+    $links[] = html_writer::link(
+        new moodle_url('/mod/confcheckin/sponsor.php', ['id' => $cm->id]),
+        get_string('sponsorguests', 'confcheckin')
+    );
 }
 if (has_capability('mod/confcheckin:scancheckin', $context)) {
     $links[] = html_writer::link(

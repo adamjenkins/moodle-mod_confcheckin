@@ -2,10 +2,11 @@
 
 ## [Unreleased]
 
-`$plugin->version` 2026120600 -> 2026121503 (schema changes: three columns on
+`$plugin->version` 2026120600 -> 2026121504 (schema changes: three columns on
 `confcheckin_template`; the new tables `confcheckin_pass`, `confcheckin_checkpoint`,
-`confcheckin_checkpoint_type` and `confcheckin_scan`; `confcheckin.walkincertificate`,
-`confcheckin_ticket.note`); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
+`confcheckin_checkpoint_type`, `confcheckin_scan`, `confcheckin_sponsor` and
+`confcheckin_sponsor_staff`; `confcheckin.walkincertificate`, `confcheckin_ticket.note`,
+`.sponsorid` and `.grantedby`); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
 2026-12-14: "the badges are going to be Japanese postcard style size. That means 100
 millimeters wide by 150 millimeters tall ... Affiliation on the badge would definitely be a
 plus ... Bold would probably be better ... Definitely need the ability to print all the badges
@@ -56,6 +57,20 @@ at once").
   door ticket and its note, or as a walk-in, the time and who scanned; not yet, today at a daily
   checkpoint; turned away, with the reason and whether they came in later) and a download of the
   tab shown in any data format. The group rule applies.
+- Sponsors' guest tickets (owner, 2026-12-15: "when the sponsor opens it and scans their
+  guest's QR code, then that gives the sponsor guest ticket to that member"). A Sponsors page,
+  for whoever manages ticket types, sets each sponsor's name, the ticket type its guests get, an
+  optional allowance and its staff (enrolled users). The staff open "Give guest tickets" on a
+  phone and scan a guest's badge: they see that person's name and the result, and can undo it for
+  30 minutes, from the result or by scanning the person again. Organisers see every guest ticket
+  given on the Sponsors page and can undo any at any time. A guest's scan at a checkpoint says
+  "Guest of <sponsor>". Sponsors never get a list of attendees or of their guests (owner: "we
+  don't give lists to sponsors, ever"); a test checks that sponsor staff reach no page or web
+  service with one. New capability `mod/confcheckin:grantsponsorticket` (allowed to students,
+  since staff are usually participants; only a place on a sponsor's staff lets it be used), web
+  services `mod_confcheckin_sponsor_grant_ticket` and `mod_confcheckin_sponsor_undo_ticket`, and
+  the class `\mod_confcheckin\local\sponsor_grant` for a later sponsor plugin to call. Backups,
+  privacy, course reset and activity deletion cover sponsors.
 - Every scan is logged (`confcheckin_scan`), the refused ones too: where, who, by whom, when
   and the outcome. Backups carry checkpoints, and the scans with user data; a backup from
   before checkpoints restores with the default checkpoint and its check-ins as admissions.

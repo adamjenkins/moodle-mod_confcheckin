@@ -57,6 +57,8 @@ class array_table extends flexible_table {
         'checkpointadmitted'   => 'mod_confcheckin-checkpointadmitted',
         'checkpointnotyet'     => 'mod_confcheckin-checkpointnotyet',
         'checkpointturnedaway' => 'mod_confcheckin-checkpointturnedaway',
+        'sponsors'             => 'mod_confcheckin-sponsors',
+        'sponsorgrants'        => 'mod_confcheckin-sponsorgrants',
     ];
 
     /** @var array[] The rows, each ['cells' => column => html, 'sort' => column => value]. */
@@ -207,6 +209,8 @@ class array_table extends flexible_table {
             'checkpointadmitted'   => new checkpointreport_table($url, 'admitted', 0),
             'checkpointnotyet'     => new checkpointreport_table($url, 'notyet', 0),
             'checkpointturnedaway' => new checkpointreport_table($url, 'turnedaway', 0),
+            'sponsors'             => new sponsors_table($url),
+            'sponsorgrants'        => new sponsorgrants_table($url),
         };
     }
 

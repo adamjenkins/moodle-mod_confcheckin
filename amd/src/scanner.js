@@ -29,6 +29,11 @@ import {get_strings as getStrings} from 'core/str';
  * that admits here, with a note (mod_confcheckin_admit_walkin and
  * mod_confcheckin_issue_door_ticket, sent the token just scanned).
  *
+ * On the sponsor page (sponsor.php) the same scanner gives the sponsor's guest
+ * ticket instead (mod_confcheckin_sponsor_grant_ticket) and offers Undo
+ * (mod_confcheckin_sponsor_undo_ticket) while the sponsor may still undo. It
+ * shows only the person just scanned: no list (owner, 2026-12-15).
+ *
  * Camera starts automatically on page load -- there is no manual/typed input
  * path any more. Two decode strategies are supported, chosen once per page
  * load (chooseDecodeStrategy()):
@@ -83,17 +88,22 @@ const FRAME_INTERVAL_MS = 100;
 const MUTE_STORAGE_KEY = 'mod_confcheckin_scanner_muted';
 
 /**
- * Calls mod_confcheckin_scan.
+ * Calls mod_confcheckin_scan at the page's checkpoint, or on the sponsor page
+ * mod_confcheckin_sponsor_grant_ticket.
  *
- * @param {Number} cmid The confcheckin course-module id
- * @param {Number} checkpointid The checkpoint this page scans at
+ * @param {Object} state The module state object
  * @param {String} token The scanned pass token
  * @return {Promise}
  */
-const scanPass = (cmid, checkpointid, token) => Ajax.call([{
-    methodname: 'mod_confcheckin_scan',
-    args: {cmid, checkpointid, token},
-}])[0];
+const scanPass = (state, token) => (state.sponsorid
+    ? Ajax.call([{
+        methodname: 'mod_confcheckin_sponsor_grant_ticket',
+        args: {cmid: state.cmid, sponsorid: state.sponsorid, token},
+    }])
+    : Ajax.call([{
+        methodname: 'mod_confcheckin_scan',
+        args: {cmid: state.cmid, checkpointid: state.checkpointid, token},
+    }]))[0];
 
 /**
  * Calls one of the red result's actions: mod_confcheckin_admit_walkin or
@@ -208,6 +218,8 @@ const showResult = (state, colour, title, name = '', detail = '', keep = false) 
             state.resultEl.appendChild(line);
         }
     });
+    // On a phone the panel may have been scrolled off; bring it back without jumping if it shows.
+    state.resultEl.scrollIntoView({block: 'nearest'});
     if (!keep) {
         state.resultHideTimeout = window.setTimeout(() => resetResult(state), RESULT_HIDE_MS);
     }
@@ -263,7 +275,7 @@ const hideActions = (state) => {
  * @param {String} token The pass token the result is for
  */
 const presentResult = (state, result, token) => {
-    const withActions = result.canwalkin;
+    const withActions = result.canwalkin || result.canundo;
     showResult(state, result.colour, result.title, result.name, result.detail, withActions);
     playTone(state, result.colour);
     if (result.colour === 'green') {
@@ -275,14 +287,17 @@ const presentResult = (state, result, token) => {
 };
 
 /**
- * Builds the red result's actions: a note, "Let in anyway", a door ticket per type, Cancel.
+ * Builds a result's actions: after a red "no ticket", a note, "Let in anyway", a door ticket
+ * per type and Cancel; after a sponsor's grant, Undo and Done.
  *
  * @param {Object} state The module state object
  * @param {Object} result The web service's result
  * @param {String} token The pass token the actions are for
  */
 const showActions = (state, result, token) => {
-    const args = {cmid: state.cmid, checkpointid: state.checkpointid, token};
+    const args = state.sponsorid
+        ? {cmid: state.cmid, sponsorid: state.sponsorid, token}
+        : {cmid: state.cmid, checkpointid: state.checkpointid, token};
     const run = async(methodname, extra) => {
         state.actionsEl.querySelectorAll('button, input').forEach((el) => {
             el.disabled = true;
@@ -303,6 +318,13 @@ const showActions = (state, result, token) => {
         state.actionsEl.appendChild(el);
         return el;
     };
+
+    if (result.canundo) {
+        button(state.strings.undo, 'btn-outline-danger', () => run('mod_confcheckin_sponsor_undo_ticket', {}));
+        button(state.strings.done, 'btn-secondary', () => resetResult(state));
+        state.actionsEl.hidden = false;
+        return;
+    }
 
     const label = document.createElement('label');
     label.className = 'mod_confcheckin-scanner-note';
@@ -343,7 +365,7 @@ const submitToken = async(state, token) => {
     showResult(state, null, state.strings.scanning);
 
     try {
-        const result = await scanPass(state.cmid, state.checkpointid, trimmed);
+        const result = await scanPass(state, trimmed);
         // The border flash and checkmark only for a new admission (presentResult()): a
         // re-scan of a still-visible badge must not look like "this just worked" again.
         presentResult(state, result, trimmed);
@@ -431,6 +453,9 @@ const attachStream = async(state, stream) => {
     state.videoEl.srcObject = stream;
     state.videoEl.hidden = false;
     state.videoWrapEl.hidden = false;
+    // On a phone, the heading and help text above would push the result panel and the camera
+    // off the screen: start with the scanner at the top, so both show without scrolling.
+    state.rootEl.scrollIntoView({block: 'start'});
     // Belt-and-suspenders alongside the playsinline/muted/autoplay attributes
     // already in scan.php's markup -- iOS Safari is known to be picky about
     // whether these are present in the initial HTML vs. only set later via JS.
@@ -694,10 +719,11 @@ const startScanning = async(state) => {
  * Initialises the scanner page.
  *
  * @param {Number} cmid The confcheckin course-module id
- * @param {Number} checkpointid The checkpoint this page scans at
+ * @param {Number} checkpointid The checkpoint this page scans at, or 0 on the sponsor page
+ * @param {Number} sponsorid The sponsor whose guest tickets this page gives, or 0
  * @return {Promise}
  */
-export const init = async(cmid, checkpointid) => {
+export const init = async(cmid, checkpointid, sponsorid = 0) => {
     const root = document.getElementById('mod_confcheckin-scanner-root');
     if (!root) {
         return;
@@ -707,7 +733,7 @@ export const init = async(cmid, checkpointid) => {
         scanning, scanwithcamera, cameraerror,
         cameraerrorDenied, cameraerrorNotfound, cameraerrorInsecurecontext,
         cameraerrorNotsupported, noqrdecodersupport,
-        scanready, doornote, letinanyway, issuedoorticket, cancel,
+        scanready, doornote, letinanyway, issuedoorticket, cancel, undo, done,
     ] = await getStrings([
         {key: 'scanning', component: 'mod_confcheckin'},
         {key: 'scanwithcamera', component: 'mod_confcheckin'},
@@ -722,19 +748,23 @@ export const init = async(cmid, checkpointid) => {
         {key: 'letinanyway', component: 'mod_confcheckin'},
         {key: 'issuedoorticket', component: 'mod_confcheckin'},
         {key: 'cancel', component: 'core'},
+        {key: 'undo', component: 'mod_confcheckin'},
+        {key: 'done', component: 'mod_confcheckin'},
     ]);
 
     // The camera error keys are the camelCase forms of their lang strings' keys
     // (cameraerror_denied is cameraerrorDenied): see cameraErrorKeyFor().
     const strings = {
         scanning, scanwithcamera, cameraerror, noqrdecodersupport,
-        scanready, doornote, letinanyway, issuedoorticket, cancel,
+        scanready, doornote, letinanyway, issuedoorticket, cancel, undo, done,
         cameraerrorDenied, cameraerrorNotfound, cameraerrorInsecurecontext, cameraerrorNotsupported,
     };
 
     const state = {
         cmid,
         checkpointid,
+        sponsorid,
+        rootEl: root,
         resultEl: root.querySelector('.mod_confcheckin-scanner-result'),
         errorEl: root.querySelector('.mod_confcheckin-scanner-error'),
         actionsEl: root.querySelector('.mod_confcheckin-scanner-actions'),

@@ -89,6 +89,13 @@ if ($deleteid) {
     $DB->delete_records('confcheckin_promocode', ['tickettypeid' => $deleteid, 'confcheckin' => $confcheckin->id]);
     // A checkpoint that listed the type no longer does.
     $DB->delete_records('confcheckin_checkpoint_type', ['tickettypeid' => $tickettype->id]);
+    // A sponsor that gave this type goes with it; its guest tickets stay, as all issued tickets do.
+    $sponsors = $DB->get_records('confcheckin_sponsor', ['tickettypeid' => $tickettype->id, 'confcheckin' => $confcheckin->id]);
+    foreach ($sponsors as $sponsor) {
+        $DB->set_field('confcheckin_ticket', 'sponsorid', null, ['sponsorid' => $sponsor->id]);
+        $DB->delete_records('confcheckin_sponsor_staff', ['sponsorid' => $sponsor->id]);
+        $DB->delete_records('confcheckin_sponsor', ['id' => $sponsor->id]);
+    }
     $DB->delete_records('confcheckin_tickettype', ['id' => $deleteid, 'confcheckin' => $confcheckin->id]);
     marker::delete_image($context, (int) $deleteid);
     redirect(

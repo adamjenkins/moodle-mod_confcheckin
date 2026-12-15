@@ -400,5 +400,44 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121503, 'confcheckin');
     }
 
+    if ($oldversion < 2026121504) {
+        // Sponsors and their guest tickets (owner, 2026-12-15).
+        $table = new xmldb_table('confcheckin_sponsor');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('confcheckin', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('name', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('tickettypeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('allowance', XMLDB_TYPE_INTEGER, '10', null, null, null, null);
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('confcheckin', XMLDB_KEY_FOREIGN, ['confcheckin'], 'confcheckin', ['id']);
+        $table->add_key('tickettypeid', XMLDB_KEY_FOREIGN, ['tickettypeid'], 'confcheckin_tickettype', ['id']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        $table = new xmldb_table('confcheckin_sponsor_staff');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('sponsorid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('sponsorid', XMLDB_KEY_FOREIGN, ['sponsorid'], 'confcheckin_sponsor', ['id']);
+        $table->add_key('userid', XMLDB_KEY_FOREIGN, ['userid'], 'user', ['id']);
+        $table->add_index('sponsoruser', XMLDB_INDEX_UNIQUE, ['sponsorid', 'userid']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        $table = new xmldb_table('confcheckin_ticket');
+        foreach (['sponsorid' => 'note', 'grantedby' => 'sponsorid'] as $name => $previous) {
+            $field = new xmldb_field($name, XMLDB_TYPE_INTEGER, '10', null, null, null, null, $previous);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026121504, 'confcheckin');
+    }
+
     return true;
 }

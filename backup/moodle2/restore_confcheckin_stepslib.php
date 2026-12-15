@@ -58,6 +58,7 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $paths[] = new restore_path_element('confcheckin_tickettype', '/activity/confcheckin/tickettypes/tickettype');
         $paths[] = new restore_path_element('confcheckin_promocode', '/activity/confcheckin/promocodes/promocode');
         $paths[] = new restore_path_element('confcheckin_template', '/activity/confcheckin/templates/template');
+        $paths[] = new restore_path_element('confcheckin_sponsor', '/activity/confcheckin/sponsors/sponsor');
         $paths[] = new restore_path_element('confcheckin_checkpoint', '/activity/confcheckin/checkpoints/checkpoint');
         $paths[] = new restore_path_element(
             'confcheckin_checkpoint_type',
@@ -65,6 +66,10 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         );
 
         if ($userinfo) {
+            $paths[] = new restore_path_element(
+                'confcheckin_sponsor_staff',
+                '/activity/confcheckin/sponsors/sponsor/sponsorstaff/staffmember'
+            );
             $paths[] = new restore_path_element('confcheckin_ticket', '/activity/confcheckin/tickets/ticket');
             // Backups made before checkpoints (2026-12-15) carry per-ticket check-ins instead.
             $paths[] = new restore_path_element(
@@ -304,9 +309,52 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         }
         $data->userid = $this->get_mappingid('user', $data->userid);
         $data->qrtoken = \mod_confcheckin\local\ticket_service::generate_qrtoken();
+        // A sponsor's guest ticket keeps its sponsor and giver when they are in the restore.
+        $data->sponsorid = empty($data->sponsorid) ? null : ($this->get_mappingid('confcheckin_sponsor', $data->sponsorid) ?: null);
+        $data->grantedby = empty($data->grantedby) ? null : ($this->get_mappingid('user', $data->grantedby) ?: null);
 
         $newitemid = $DB->insert_record('confcheckin_ticket', $data);
         $this->set_mapping('confcheckin_ticket', $oldid, $newitemid);
+    }
+
+    /**
+     * Restores a sponsor; one whose ticket type is not in the backup is dropped.
+     *
+     * @param array|stdClass $data The parsed sponsor element
+     * @return void
+     */
+    protected function process_confcheckin_sponsor($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $oldid = $data->id;
+        $tickettypeid = $this->get_mappingid('confcheckin_tickettype', $data->tickettypeid);
+        if (!$tickettypeid) {
+            return;
+        }
+        $data->confcheckin = $this->get_new_parentid('confcheckin');
+        $data->tickettypeid = $tickettypeid;
+        $data->allowance = ($data->allowance ?? '') === '' ? null : (int) $data->allowance;
+        $newitemid = $DB->insert_record('confcheckin_sponsor', $data);
+        $this->set_mapping('confcheckin_sponsor', $oldid, $newitemid);
+    }
+
+    /**
+     * Restores a sponsor's staff member, when both are in the restore.
+     *
+     * @param array|stdClass $data The parsed staffmember element
+     * @return void
+     */
+    protected function process_confcheckin_sponsor_staff($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $sponsorid = $this->get_new_parentid('confcheckin_sponsor');
+        $userid = $this->get_mappingid('user', $data->userid);
+        $record = ['sponsorid' => $sponsorid, 'userid' => $userid];
+        if ($sponsorid && $userid && !$DB->record_exists('confcheckin_sponsor_staff', $record)) {
+            $DB->insert_record('confcheckin_sponsor_staff', (object) $record);
+        }
     }
 
     /** @var stdClass[] Check-ins of a backup made before checkpoints, made scans in after_execute(). */

@@ -106,6 +106,17 @@ class instance_helper {
     }
 
     /**
+     * Validates login/context/capability for a confcheckin cmid and requires
+     * mod/confcheckin:grantsponsorticket (the sponsor page; the staff list is checked there).
+     *
+     * @param int $cmid The confcheckin course-module id
+     * @return array{0: \stdClass, 1: \stdClass, 2: \context_module, 3: \stdClass} [$course, $cm, $context, $confcheckin]
+     */
+    public static function require_grantsponsorticket(int $cmid): array {
+        return self::require_capability_chain($cmid, 'mod/confcheckin:grantsponsorticket');
+    }
+
+    /**
      * Whether a viewer may see and act on one ticket holder (preflight 1c/7h, 2026-12-05).
      * In separate groups, a viewer without moodle/site:accessallgroups reaches only the
      * holders who share one of their groups in the activity, as in core reports; in any

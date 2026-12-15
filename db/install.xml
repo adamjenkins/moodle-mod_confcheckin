@@ -61,6 +61,8 @@
         <FIELD NAME="promocodeid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="References confcheckin_promocode.id when origin = promo, else null. Deliberately not declared as a DB-level foreign key, matching the exact key list this table was specified with"/>
         <FIELD NAME="qrtoken" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="A unique, non-guessable random token identifying this ticket's QR code. MUST be generated from a cryptographically-random source (e.g. random_bytes()/random_string(), never a sequential or predictable value) when implemented in a later phase -- a guessable token would let anyone forge/scan another attendee's check-in"/>
         <FIELD NAME="note" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false" COMMENT="A note the door staff wrote when issuing a door ticket (origin door), else null"/>
+        <FIELD NAME="sponsorid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="The sponsor (confcheckin_sponsor.id) who gave this guest ticket (origin sponsor), else null"/>
+        <FIELD NAME="grantedby" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="The sponsor staff member who gave this guest ticket, else null"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>
@@ -162,6 +164,37 @@
       <INDEXES>
         <INDEX NAME="checkpointuserday" UNIQUE="false" FIELDS="checkpointid, userid, day"/>
         <INDEX NAME="confcheckinuser" UNIQUE="false" FIELDS="confcheckin, userid"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="confcheckin_sponsor" COMMENT="A sponsor of the event who may give guest tickets of one ticket type (owner, 2026-12-15: the sponsor scans their guest's QR code and that gives the guest the sponsor's ticket)">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="confcheckin" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin table"/>
+        <FIELD NAME="name" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="The sponsor's name, shown on a guest's scan as Guest of ..."/>
+        <FIELD NAME="tickettypeid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="The ticket type this sponsor gives"/>
+        <FIELD NAME="allowance" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="How many guest tickets the sponsor may give; null for no limit"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="confcheckin" TYPE="foreign" FIELDS="confcheckin" REFTABLE="confcheckin" REFFIELDS="id"/>
+        <KEY NAME="tickettypeid" TYPE="foreign" FIELDS="tickettypeid" REFTABLE="confcheckin_tickettype" REFFIELDS="id"/>
+      </KEYS>
+    </TABLE>
+    <TABLE NAME="confcheckin_sponsor_staff" COMMENT="The people who may give a sponsor's guest tickets">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="sponsorid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin_sponsor table"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to user table"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="sponsorid" TYPE="foreign" FIELDS="sponsorid" REFTABLE="confcheckin_sponsor" REFFIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="sponsoruser" UNIQUE="true" FIELDS="sponsorid, userid"/>
       </INDEXES>
     </TABLE>
     <TABLE NAME="confcheckin_template" COMMENT="Organiser-edited TinyMCE templates for badge/ticket/receipt/certificate PDFs">

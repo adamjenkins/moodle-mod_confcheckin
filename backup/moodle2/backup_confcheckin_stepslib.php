@@ -82,9 +82,18 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
 
         $tickets = new backup_nested_element('tickets');
         $ticket = new backup_nested_element('ticket', ['id'], [
-            'tickettypeid', 'userid', 'origin', 'promocodeid', 'qrtoken', 'note', 'timecreated',
-            'timemodified',
+            'tickettypeid', 'userid', 'origin', 'promocodeid', 'qrtoken', 'note', 'sponsorid', 'grantedby',
+            'timecreated', 'timemodified',
         ]);
+
+        // Sponsors are configuration, always backed up; their staff with user info (2026-12-15).
+        // Before the tickets, so a guest ticket's sponsorid maps on restore.
+        $sponsors = new backup_nested_element('sponsors');
+        $sponsor = new backup_nested_element('sponsor', ['id'], [
+            'name', 'tickettypeid', 'allowance', 'timecreated', 'timemodified',
+        ]);
+        $sponsorstaff = new backup_nested_element('sponsorstaff');
+        $staffmember = new backup_nested_element('staffmember', ['id'], ['userid']);
 
         // Checkpoints and their ticket types are configuration, always backed up; the scans
         // with user info (2026-12-15). The old per-ticket check-ins are not backed up any more:
@@ -113,6 +122,11 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         $confcheckin->add_child($templates);
         $templates->add_child($template);
 
+        $confcheckin->add_child($sponsors);
+        $sponsors->add_child($sponsor);
+        $sponsor->add_child($sponsorstaff);
+        $sponsorstaff->add_child($staffmember);
+
         $confcheckin->add_child($tickets);
         $tickets->add_child($ticket);
 
@@ -134,18 +148,22 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         $promocode->set_source_table('confcheckin_promocode', ['confcheckin' => backup::VAR_PARENTID]);
         $template->set_source_table('confcheckin_template', ['confcheckin' => backup::VAR_PARENTID]);
         $checkpoint->set_source_table('confcheckin_checkpoint', ['confcheckin' => backup::VAR_PARENTID], 'sortorder ASC');
+        $sponsor->set_source_table('confcheckin_sponsor', ['confcheckin' => backup::VAR_PARENTID], 'id ASC');
         $checkpointtype->set_source_table('confcheckin_checkpoint_type', ['checkpointid' => backup::VAR_PARENTID]);
 
         // The rest only happen if we are including user info.
         if ($userinfo) {
             $ticket->set_source_table('confcheckin_ticket', ['confcheckin' => backup::VAR_PARENTID]);
             $scan->set_source_table('confcheckin_scan', ['checkpointid' => backup::VAR_PARENTID], 'id ASC');
+            $staffmember->set_source_table('confcheckin_sponsor_staff', ['sponsorid' => backup::VAR_PARENTID]);
         }
 
         // Define id annotations.
         $ticket->annotate_ids('user', 'userid');
         $scan->annotate_ids('user', 'userid');
         $scan->annotate_ids('user', 'scannedby');
+        $staffmember->annotate_ids('user', 'userid');
+        $ticket->annotate_ids('user', 'grantedby');
         // The groups a ticket type grants from, is limited to or adds holders to: a backup of
         // the activity alone (not the whole course) then carries them, and restore maps or
         // recreates them (bug, 2026-12-14: an activity backup restored with every group

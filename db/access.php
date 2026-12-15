@@ -89,6 +89,21 @@ $capabilities = [
         ],
     ],
 
+    // Give a sponsor's guest tickets by scanning the guest's badge (owner, 2026-12-15). Only
+    // the sponsor's staff list (sponsors.php) or managing ticket types lets it be used, so it is
+    // allowed to students too: sponsor staff are usually enrolled as participants. Sponsor staff
+    // see only the name of the person scanned and the result, never a list of attendees.
+    'mod/confcheckin:grantsponsorticket' => [
+        'captype'      => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes'   => [
+            'student'        => CAP_ALLOW,
+            'teacher'        => CAP_ALLOW,
+            'editingteacher' => CAP_ALLOW,
+            'manager'        => CAP_ALLOW,
+        ],
+    ],
+
     // Bulk-download all attendees' badge/ticket PDFs. Flagged RISK_PERSONAL: unlike a
     // single-user download, this exposes other users' personal data in bulk.
     'mod/confcheckin:downloadbadges' => [

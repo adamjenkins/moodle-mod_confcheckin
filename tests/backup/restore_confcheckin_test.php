@@ -161,6 +161,51 @@ final class restore_confcheckin_test extends \restore_date_testcase {
     }
 
     /**
+     * Sponsors come back with their ticket type and staff mapped, and a guest ticket keeps its
+     * sponsor and giver (2026-12-15).
+     */
+    public function test_sponsors_are_restored(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $now = time();
+        $tickettypeid = (int) $DB->insert_record('confcheckin_tickettype', (object) [
+            'confcheckin' => $confcheckin->id, 'name' => 'Guest', 'price' => '0.00', 'currency' => 'JPY',
+            'sortorder' => 0, 'visible' => 0, 'soldcount' => 0, 'timecreated' => $now, 'timemodified' => $now,
+        ]);
+        $sponsorid = (int) $DB->insert_record('confcheckin_sponsor', (object) [
+            'confcheckin' => $confcheckin->id, 'name' => 'Acme', 'tickettypeid' => $tickettypeid,
+            'allowance' => 5, 'timecreated' => $now, 'timemodified' => $now,
+        ]);
+        $staff = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $guest = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $DB->insert_record('confcheckin_sponsor_staff', (object) ['sponsorid' => $sponsorid, 'userid' => $staff->id]);
+        \mod_confcheckin\local\ticket_service::issue_special_ticket(
+            (int) $confcheckin->id,
+            $tickettypeid,
+            (int) $guest->id,
+            'sponsor',
+            ['sponsorid' => $sponsorid, 'grantedby' => (int) $staff->id]
+        );
+
+        $newcourseid = $this->backup_and_restore($course);
+        $newconfcheckin = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
+        $newsponsor = $DB->get_record('confcheckin_sponsor', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
+        $newtype = $DB->get_record('confcheckin_tickettype', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
+        $this->assertSame(['Acme', (int) $newtype->id, 5], [
+            $newsponsor->name, (int) $newsponsor->tickettypeid, (int) $newsponsor->allowance,
+        ]);
+        $this->assertTrue($DB->record_exists(
+            'confcheckin_sponsor_staff',
+            ['sponsorid' => $newsponsor->id, 'userid' => $staff->id]
+        ));
+        $newticket = $DB->get_record('confcheckin_ticket', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
+        $this->assertSame([(int) $newsponsor->id, (int) $staff->id, 'sponsor'], [
+            (int) $newticket->sponsorid, (int) $newticket->grantedby, $newticket->origin,
+        ]);
+    }
+
+    /**
      * addtogroupid (user request, 2026-07-07) is a course-level group reference, same
      * remapping class as groupid/eligibilitygroupid -- must be resolved to the
      * RESTORED copy of the group in after_restore(), never left pointing at the

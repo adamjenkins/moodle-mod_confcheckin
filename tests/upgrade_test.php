@@ -184,4 +184,23 @@ final class upgrade_test extends advanced_testcase {
         $this->assertEquals(1, $DB->get_field('confcheckin', 'walkincertificate', ['id' => $confcheckin->id]));
         $this->assertArrayHasKey('note', $DB->get_columns('confcheckin_ticket'));
     }
+
+    /**
+     * 2026121504 has the sponsor tables and the guest ticket fields, and runs again safely.
+     */
+    public function test_2026121504_adds_sponsors(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/confcheckin/db/upgrade.php');
+        $this->resetAfterTest();
+
+        set_config('version', 2026121503, 'mod_confcheckin');
+        $this->assertTrue(xmldb_confcheckin_upgrade(2026121503));
+        $dbman = $DB->get_manager();
+        $this->assertTrue($dbman->table_exists('confcheckin_sponsor'));
+        $this->assertTrue($dbman->table_exists('confcheckin_sponsor_staff'));
+        $columns = $DB->get_columns('confcheckin_ticket');
+        $this->assertArrayHasKey('sponsorid', $columns);
+        $this->assertArrayHasKey('grantedby', $columns);
+    }
 }
