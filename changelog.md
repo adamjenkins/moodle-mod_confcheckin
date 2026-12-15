@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-`$plugin->version` 2026120600 -> 2026121400 (schema change: two columns on
+`$plugin->version` 2026120600 -> 2026121500 (schema change: three columns on
 `confcheckin_template`); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
 2026-12-14: "the badges are going to be Japanese postcard style size. That means 100
 millimeters wide by 150 millimeters tall ... Affiliation on the badge would definitely be a
@@ -12,11 +12,22 @@ at once").
 ### Added
 
 - Page size and margin per template: `confcheckin_template.pagesize` and `.pagemargin`, set on
-  the templates page. Sizes (`pdf_generator::PAGE_SIZES`): postcard 100 × 150 mm portrait, A6
-  105 × 148 mm, A4 210 × 297 mm, business card 91 × 55 mm landscape. A badge template not yet
-  saved prints on the postcard; the other types on A4. The upgrade step gives every template
+  the templates page. Sizes (`pdf_generator::PAGE_SIZES`): hagaki 100 × 148 mm and postcard
+  100 × 150 mm portrait, A6 105 × 148 mm, A4 210 × 297 mm, business card 91 × 55 mm landscape.
+  A badge template not yet saved prints on the hagaki; the other types on A4. The upgrade step gives every template
   already saved A4 with a 15 mm margin, what it printed on before, and a backup made before
   this restores the same way. The margin is limited to a third of the page's shorter side.
+- Japanese postcard (hagaki) page size, 100 × 148 mm portrait, the size A6 card holders take; a
+  badge template not yet saved now starts on it. The 100 × 150 mm postcard stays a choice (owner,
+  2026-12-15: "the 100 by 150 or the 100 by 148 A6 size style stuff").
+- Bleed per template for print shops (`confcheckin_template.bleed`: none, 3 or 5 mm; owner,
+  2026-12-15: "we're going to need, say, a 5 mil bleed"). With a bleed the template is designed
+  for the cut size plus the bleed on every side (110 × 158 mm for hagaki with 5 mm) and its
+  margin counts from that outer edge. "Print all badges (one PDF ...)" and the blank-stock layer
+  come on the print shop's sheet: the bleed plus 5 mm more for corner crop marks, with the
+  TrimBox and BleedBox set. A single badge or ticket, the ZIP and the details overprint come at
+  cut size, the bleed cut away, so the details still register on the trimmed stock. With no
+  bleed (the default, and every template saved before) the PDFs are as before.
 - `[[affiliation]]`: the holder's profile institution, followed by the department when that is
   set too (joined by the new `affiliationformat` string, "institution, department").
   `[[institution]]` and `[[department]]` print each alone. All three are escaped like
@@ -25,8 +36,9 @@ at once").
   profile name field each, escaped like `[[fullname]]`, so a template can print the family name
   first whatever language the PDF is made in (`fullname()` follows that language, so a badge
   made in an English session printed "花子 山田"). Listed on the templates page and in the help.
-- `[[qrcodesmall]]`: the ticket's QR code at about 28 mm instead of `[[qrcode]]`'s 42 mm, so a
-  postcard badge has room for its artwork.
+- `[[qrcodesmall]]`: the ticket's QR code at about 20 mm instead of `[[qrcode]]`'s 42 mm, so a
+  postcard badge has room for its artwork (owner, 2026-12-15: "the QR code doesn't need to be
+  super prominent"); it still reads from a phone at arm's length.
 - `[[ticketid]]` and `[[ticketdate]]`, for receipts: the ticket's id as a receipt number, and the
   date it was issued (for a purchase, the payment date) as YYYY-MM-DD in the site's time zone.
 - `[[ifpresenter]] ... [[/ifpresenter]]`: a block printed only for a holder who presents at least one

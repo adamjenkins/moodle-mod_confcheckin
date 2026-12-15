@@ -107,6 +107,88 @@ class pdf_document extends \pdf {
     private $printlayer = null;
 
     /**
+     * @var float[]|null With a bleed (2026-12-15): the trim width and height, the bleed and the crop
+     * mark space, in mm (pdf_generator::new_document()). Null: the page is the trim, as before bleeds.
+     */
+    private $trim = null;
+
+    /** @var bool With a bleed: write the print shop's page (bleed, crop marks) rather than the trim. */
+    private $shopboxes = false;
+
+    /**
+     * Says that every page is laid out on a print shop's sheet: the trim size plus the bleed and the
+     * crop mark space on every side. The PDF shows the trim alone unless set_shop_boxes() is set.
+     *
+     * @param float $width Trim width, mm
+     * @param float $height Trim height, mm
+     * @param float $bleed Bleed on every side, mm
+     * @param float $markspace Room for crop marks outside the bleed, mm
+     * @return void
+     */
+    public function set_trim(float $width, float $height, float $bleed, float $markspace): void {
+        $this->trim = [$width, $height, $bleed, $markspace];
+    }
+
+    /**
+     * Chooses what a PDF with a bleed shows: the whole sheet, with its BleedBox and TrimBox and crop
+     * marks in the space outside the bleed, for a print shop (true); or the trim alone, every page box
+     * set to it, for an office printer or cards already cut (false, the default). The layout is the
+     * same either way. No effect without set_trim().
+     *
+     * @param bool $shop
+     * @return void
+     */
+    public function set_shop_boxes(bool $shop): void {
+        $this->shopboxes = $shop;
+    }
+
+    /**
+     * Sets a page's boxes for set_trim(), and with set_shop_boxes() adds the crop marks: at each
+     * corner, a line on the line of each trim edge, from the sheet's edge to 0.5 mm short of the
+     * bleed, in registration (all inks).
+     *
+     * @param int $page
+     * @return void
+     */
+    private function apply_trim(int $page): void {
+        [$width, $height, $bleed, $markspace] = $this->trim;
+        $k = $this->k;
+        $sheetw = ($width + 2 * ($bleed + $markspace)) * $k;
+        $sheeth = ($height + 2 * ($bleed + $markspace)) * $k;
+        $box = fn (float $inset): array => ['llx' => $inset * $k, 'lly' => $inset * $k,
+            'urx' => $sheetw - $inset * $k, 'ury' => $sheeth - $inset * $k];
+        $trim = $box($bleed + $markspace);
+        if (!$this->shopboxes) {
+            foreach (['MediaBox', 'CropBox', 'BleedBox', 'TrimBox', 'ArtBox'] as $name) {
+                $this->pagedim[$page][$name] = $trim;
+            }
+            return;
+        }
+        $sheet = $box(0);
+        $this->pagedim[$page]['MediaBox'] = $sheet;
+        $this->pagedim[$page]['CropBox'] = $sheet;
+        $this->pagedim[$page]['BleedBox'] = $box($markspace);
+        $this->pagedim[$page]['TrimBox'] = $trim;
+        $this->pagedim[$page]['ArtBox'] = $trim;
+
+        $end = ($markspace - 0.5) * $k;
+        $lines = [];
+        foreach ([$trim['llx'], $trim['urx']] as $x) {
+            $lines[] = [$x, 0, $x, $end];
+            $lines[] = [$x, $sheeth - $end, $x, $sheeth];
+        }
+        foreach ([$trim['lly'], $trim['ury']] as $y) {
+            $lines[] = [0, $y, $end, $y];
+            $lines[] = [$sheetw - $end, $y, $sheetw, $y];
+        }
+        $marks = "q 1 1 1 1 K 0.3 w 0 J [] 0 d";
+        foreach ($lines as [$x1, $y1, $x2, $y2]) {
+            $marks .= sprintf("\n%F %F m %F %F l S", $x1, $y1, $x2, $y2);
+        }
+        $this->setPageBuffer($page, $this->getPageBuffer($page) . "\n" . $marks . "\nQ");
+    }
+
+    /**
      * Marks the start of the template's own content on the current page. Everything TCPDF wrote
      * before it (the page set-up) stays in both layers; call it after AddPage(), before writeHTML().
      *
@@ -421,7 +503,8 @@ class pdf_document extends \pdf {
 
     // phpcs:disable moodle.NamingConventions.ValidFunctionName, PSR2.Methods.MethodDeclaration.Underscore -- TCPDF's name.
     /**
-     * Writes the pages out, cut down to the print layer when one is set.
+     * Writes the pages out, cut down to the print layer when one is set, and with a bleed, showing
+     * the trim or the print shop's sheet (set_shop_boxes()).
      *
      * @return void
      */
@@ -432,6 +515,12 @@ class pdf_document extends \pdf {
                 $this->setPageBuffer($page, $this->layer_content($page, $this->printlayer));
             }
             $this->printlayer = null;
+        }
+        if ($this->trim !== null) {
+            for ($page = 1; $page <= $this->numpages; $page++) {
+                $this->apply_trim($page);
+            }
+            $this->trim = null;
         }
         parent::_putpages();
     }

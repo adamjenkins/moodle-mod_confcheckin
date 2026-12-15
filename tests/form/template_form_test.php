@@ -54,7 +54,7 @@ final class template_form_test extends advanced_testcase {
             $this->assertStringContainsString(get_string('pagesize:' . $pagesize, 'confcheckin'), $html);
         }
         // No missing string among the new ones (a missing key renders as [[key]]).
-        foreach (['pagesize', 'pagemargin'] as $key) {
+        foreach (['pagesize', 'pagemargin', 'bleed', 'bleednone'] as $key) {
             $this->assertStringNotContainsString('[[' . $key, $html);
             $this->assertStringContainsString(get_string($key, 'confcheckin'), $html);
         }

@@ -260,6 +260,9 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $data->pagemargin = isset($data->pagemargin) && $data->pagemargin !== ''
             ? \mod_confcheckin\local\pdf_generator::clamp_margin($data->pagesize, (int) $data->pagemargin)
             : ($pagesize === '' ? 15 : null);
+        // A backup from before bleeds has none; an unknown bleed is none.
+        $bleed = (int) ($data->bleed ?? 0);
+        $data->bleed = in_array($bleed, \mod_confcheckin\local\pdf_generator::BLEEDS, true) ? $bleed : 0;
 
         $DB->insert_record('confcheckin_template', $data);
     }

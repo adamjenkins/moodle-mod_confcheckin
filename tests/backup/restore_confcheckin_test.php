@@ -492,6 +492,7 @@ final class restore_confcheckin_test extends \restore_date_testcase {
             'contentformat' => FORMAT_HTML,
             'pagesize'      => 'businesscard',
             'pagemargin'    => 4,
+            'bleed'         => 5,
             'timecreated'   => $now,
             'timemodified'  => $now,
         ]);
@@ -502,6 +503,7 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $newtemplate = $DB->get_record('confcheckin_template', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
         $this->assertSame('businesscard', $newtemplate->pagesize);
         $this->assertSame(4, (int) $newtemplate->pagemargin);
+        $this->assertSame(5, (int) $newtemplate->bleed);
     }
 
     /**

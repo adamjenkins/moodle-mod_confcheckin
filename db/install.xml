@@ -98,6 +98,7 @@
         <FIELD NAME="presentationinfoformat" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="A mini per-presentation format string (its own small fixed placeholder syntax, e.g. {title}/{track} -- deliberately NOT the sitewide [[ ]] delimiter, to avoid confusing the two nesting levels) rendered once per accepted submission a ticket holder presents and joined with a line break to build the [[presentationinfo]] placeholder for this template type. Null/blank falls back to a built-in default (just {title}) -- see classes/local/placeholder.php"/>
         <FIELD NAME="pagesize" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="Page size of this template's PDFs: a key of pdf_generator::PAGE_SIZES (postcard, a6, a4, businesscard). Null falls back to the template type's default"/>
         <FIELD NAME="pagemargin" TYPE="int" LENGTH="4" NOTNULL="false" SEQUENCE="false" COMMENT="Page margin on every side, in millimetres. Null falls back to the page size's default margin"/>
+        <FIELD NAME="bleed" TYPE="int" LENGTH="2" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Bleed on every side for a print shop, in millimetres: one of pdf_generator::BLEEDS. 0 is none"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>

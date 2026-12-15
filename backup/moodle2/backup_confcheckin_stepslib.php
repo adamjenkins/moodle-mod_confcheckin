@@ -77,7 +77,7 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         $templates = new backup_nested_element('templates');
         $template = new backup_nested_element('template', ['id'], [
             'templatetype', 'content', 'contentformat', 'presentationinfoformat', 'pagesize', 'pagemargin',
-            'timecreated', 'timemodified',
+            'bleed', 'timecreated', 'timemodified',
         ]);
 
         $tickets = new backup_nested_element('tickets');

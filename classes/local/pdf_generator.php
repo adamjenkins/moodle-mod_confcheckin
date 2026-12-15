@@ -43,11 +43,12 @@ class pdf_generator {
     /**
      * @var array<string, array{0: int, 1: int, 2: int}> Page sizes a template can print on (2026-12-14,
      * for the MoodleMoot Japan 2027 badges): key => [width mm, height mm, default margin mm]. Width
-     * greater than height prints landscape. 'postcard' is the owner's 100 x 150 mm badge size (Japan
-     * Post's official postcard is 100 x 148 mm, which A6's 105 x 148 mm is closest to);
-     * 'businesscard' is the Japanese meishi size, 91 x 55 mm.
+     * greater than height prints landscape. 'hagaki' is Japan Post's postcard, 100 x 148 mm, which
+     * fits A6 (105 x 148 mm) badge card holders (owner, 2026-12-15); 'postcard' is the 100 x 150 mm
+     * size the owner first named (2026-12-14); 'businesscard' is the Japanese meishi size, 91 x 55 mm.
      */
     public const PAGE_SIZES = [
+        'hagaki'       => [100, 148, 6],
         'postcard'     => [100, 150, 6],
         'a6'           => [105, 148, 6],
         'a4'           => [210, 297, 15],
@@ -56,11 +57,24 @@ class pdf_generator {
 
     /** @var array<string, string> Page size of a template type that has no saved template yet. */
     public const DEFAULT_PAGE_SIZES = [
-        'badge'       => 'postcard',
+        'badge'       => 'hagaki',
         'ticket'      => 'a4',
         'receipt'     => 'a4',
         'certificate' => 'a4',
     ];
+
+    /**
+     * @var int[] Bleeds a template can have, in mm (2026-12-15: owner, "if we're going to send this
+     * off to the printer, we're going to need, say, a 5 mil bleed"). 0 is none: the page is the trim
+     * size, as before bleeds existed.
+     */
+    public const BLEEDS = [0, 3, 5];
+
+    /**
+     * @var int Room outside the bleed for the crop marks, in mm, on every side of a template with a
+     * bleed: the print-shop page is the trim size plus (bleed + this) on every side.
+     */
+    public const CROP_MARK_SPACE = 5;
 
     /** @var string[] Orders the one-PDF download can print its pages in. */
     public const SORT_ORDERS = ['lastname', 'firstname'];
@@ -162,11 +176,12 @@ class pdf_generator {
      * The page a template type prints on in one activity: the saved template's page size
      * and margin, or, until one is saved, the type's default (DEFAULT_PAGE_SIZES) with that
      * size's default margin. A saved template with no page size (none should be left after
-     * the 2026121400 upgrade) prints on A4, as every template did before page sizes.
+     * the 2026121400 upgrade) prints on A4, as every template did before page sizes. 'bleed' is the
+     * saved template's bleed (BLEEDS), 0 until one is saved.
      *
      * @param int $confcheckinid The confcheckin instance id
      * @param string $templatetype One of self::VALID_TYPES
-     * @return array{pagesize: string, width: int, height: int, margin: int}
+     * @return array{pagesize: string, width: int, height: int, margin: int, bleed: int}
      */
     public static function get_page_setup(int $confcheckinid, string $templatetype): array {
         global $DB;
@@ -174,7 +189,7 @@ class pdf_generator {
         $template = $DB->get_record(
             'confcheckin_template',
             ['confcheckin' => $confcheckinid, 'templatetype' => $templatetype],
-            'id, pagesize, pagemargin'
+            'id, pagesize, pagemargin, bleed'
         );
         if ($template) {
             $pagesize = (string) ($template->pagesize ?? '') !== '' ? (string) $template->pagesize : 'a4';
@@ -189,7 +204,12 @@ class pdf_generator {
             ? self::clamp_margin($pagesize, (int) $template->pagemargin)
             : $defaultmargin;
 
-        return ['pagesize' => $pagesize, 'width' => $width, 'height' => $height, 'margin' => $margin];
+        $bleed = $template ? (int) $template->bleed : 0;
+        if (!in_array($bleed, self::BLEEDS, true)) {
+            $bleed = 0;
+        }
+
+        return ['pagesize' => $pagesize, 'width' => $width, 'height' => $height, 'margin' => $margin, 'bleed' => $bleed];
     }
 
     /**
@@ -245,6 +265,8 @@ class pdf_generator {
      * download, 2026-12-14). A ticket whose type or holder no longer exists is skipped,
      * as in the ZIP download. The caller has already checked the capability and filtered
      * the tickets to the holders the viewer may reach (ticket_service::get_download_tickets()).
+     * For a template with a bleed this is the print shop's PDF: every page the trim size plus the
+     * bleed, with crop marks (2026-12-15). A single ticket's PDF (build()) is the trim size.
      *
      * @param \stdClass $confcheckin The confcheckin instance record
      * @param \stdClass[] $tickets Tickets of $confcheckin, in print order
@@ -266,6 +288,7 @@ class pdf_generator {
             self::add_ticket_page($pdf, $confcheckin, $tickettype, $ticket, $holder, $templatetype);
             $added++;
         }
+        $pdf->set_shop_boxes(true);
 
         return $added ? $pdf : null;
     }
@@ -290,16 +313,26 @@ class pdf_generator {
 
         $setup = self::get_page_setup((int) $confcheckin->id, $templatetype);
         $orientation = $setup['width'] > $setup['height'] ? 'L' : 'P';
+        // With a bleed, every page is laid out once on the print shop's sheet: the trim size plus
+        // the bleed and room for crop marks on every side. The template covers the trim plus the
+        // bleed (its margin counts from the bleed's edge), so art can run past the trim. Which part
+        // of that sheet a PDF shows is chosen when it is written (pdf_document::set_shop_boxes()):
+        // all of it with crop marks, or the trim alone. With no bleed nothing here changes.
+        $outside = $setup['bleed'] > 0 ? $setup['bleed'] + self::CROP_MARK_SPACE : 0;
+        $offset = $setup['bleed'] > 0 ? self::CROP_MARK_SPACE : 0;
 
         // Use pdf_document, not \pdf: it stops TCPDF reading any URL or server file the
         // template HTML names (see its class docblock).
-        $pdf = new pdf_document($orientation, 'mm', [$setup['width'], $setup['height']]);
+        $pdf = new pdf_document($orientation, 'mm', [$setup['width'] + 2 * $outside, $setup['height'] + 2 * $outside]);
+        if ($setup['bleed'] > 0) {
+            $pdf->set_trim($setup['width'], $setup['height'], $setup['bleed'], self::CROP_MARK_SPACE);
+        }
         $pdf->SetPrintHeader(false);
         $pdf->SetPrintFooter(false);
         $pdf->SetCreator('Moodle mod_confcheckin');
         $pdf->SetTitle(format_string($confcheckin->name) . ' - ' . get_string($templatetype, 'confcheckin'));
-        $pdf->SetMargins($setup['margin'], $setup['margin'], $setup['margin']);
-        $pdf->SetAutoPageBreak(true, $setup['margin']);
+        $pdf->SetMargins($setup['margin'] + $offset, $setup['margin'] + $offset, $setup['margin'] + $offset);
+        $pdf->SetAutoPageBreak(true, $setup['margin'] + $offset);
 
         // Without this, TCPDF falls back to its own default (Latin-only Helvetica),
         // which has no CJK glyph coverage -- every template with Japanese content
@@ -459,6 +492,7 @@ class pdf_generator {
                 throw new \moodle_exception('error:layersplit', 'confcheckin');
             }
             $blank->set_print_layer('blank');
+            $blank->set_shop_boxes(true);
             return $blank;
         }
         foreach (array_keys($holders) as $page) {

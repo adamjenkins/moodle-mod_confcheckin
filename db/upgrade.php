@@ -237,5 +237,17 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121400, 'confcheckin');
     }
 
+    if ($oldversion < 2026121500) {
+        // A bleed per template, for print shops (owner, 2026-12-15). 0, no bleed, keeps every
+        // template's PDFs as they were.
+        $table = new xmldb_table('confcheckin_template');
+        $field = new xmldb_field('bleed', XMLDB_TYPE_INTEGER, '2', null, XMLDB_NOTNULL, null, '0', 'pagemargin');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        upgrade_mod_savepoint(true, 2026121500, 'confcheckin');
+    }
+
     return true;
 }

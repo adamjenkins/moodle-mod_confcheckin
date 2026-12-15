@@ -48,10 +48,11 @@ class placeholder {
     public const DELIMITER_PATTERN = '/(*UTF)^\S{1,6}$/';
 
     /**
-     * @var int Size of [[qrcodesmall]] in px, about 28 mm in a PDF (2026-12-14): room for a
-     * postcard badge's artwork, still read by a phone camera at arm's length.
+     * @var int Size of [[qrcodesmall]] in px, about 20 mm in a PDF: a badge's QR code tucked into a
+     * corner (owner, 2026-12-15: "the QR code doesn't need to be super prominent"), still read by a
+     * phone camera at arm's length. It was 80 px, about 28 mm, from 2026-12-14.
      */
-    public const QR_SMALL_PX = 80;
+    public const QR_SMALL_PX = 56;
 
     /** @var string Fallback opening delimiter, used only if the admin setting is unset/blank. */
     private const DEFAULT_DELIMITER_START = '[[';

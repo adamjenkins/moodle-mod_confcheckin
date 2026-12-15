@@ -100,6 +100,15 @@ class template_form extends \moodleform {
         $mform->addRule('pagemargin', null, 'required', null, 'client');
         $mform->addHelpButton('pagemargin', 'pagemargin', 'confcheckin');
 
+        // The bleed a print shop needs round the cut, none by default.
+        $bleeds = [];
+        foreach (\mod_confcheckin\local\pdf_generator::BLEEDS as $bleed) {
+            $bleeds[$bleed] = $bleed ? get_string('bleedmm', 'confcheckin', $bleed) : get_string('bleednone', 'confcheckin');
+        }
+        $mform->addElement('select', 'bleed', get_string('bleed', 'confcheckin'), $bleeds);
+        $mform->setType('bleed', PARAM_INT);
+        $mform->addHelpButton('bleed', 'bleed', 'confcheckin');
+
         $this->add_action_buttons();
     }
 

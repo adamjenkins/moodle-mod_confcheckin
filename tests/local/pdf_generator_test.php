@@ -269,12 +269,12 @@ final class pdf_generator_test extends advanced_testcase {
         $id = (int) $confcheckin->id;
 
         $this->assertSame(
-            ['pagesize' => 'postcard', 'width' => 100, 'height' => 150, 'margin' => 6],
+            ['pagesize' => 'hagaki', 'width' => 100, 'height' => 148, 'margin' => 6, 'bleed' => 0],
             pdf_generator::get_page_setup($id, 'badge')
         );
         foreach (['ticket', 'receipt', 'certificate'] as $type) {
             $this->assertSame(
-                ['pagesize' => 'a4', 'width' => 210, 'height' => 297, 'margin' => 15],
+                ['pagesize' => 'a4', 'width' => 210, 'height' => 297, 'margin' => 15, 'bleed' => 0],
                 pdf_generator::get_page_setup($id, $type),
                 $type
             );
@@ -292,19 +292,19 @@ final class pdf_generator_test extends advanced_testcase {
         ];
         $template->id = $DB->insert_record('confcheckin_template', $template);
         $this->assertSame(
-            ['pagesize' => 'businesscard', 'width' => 91, 'height' => 55, 'margin' => 18],
+            ['pagesize' => 'businesscard', 'width' => 91, 'height' => 55, 'margin' => 18, 'bleed' => 0],
             pdf_generator::get_page_setup($id, 'badge')
         );
 
         $DB->update_record('confcheckin_template', (object) ['id' => $template->id, 'pagesize' => null, 'pagemargin' => null]);
         $this->assertSame(
-            ['pagesize' => 'a4', 'width' => 210, 'height' => 297, 'margin' => 15],
+            ['pagesize' => 'a4', 'width' => 210, 'height' => 297, 'margin' => 15, 'bleed' => 0],
             pdf_generator::get_page_setup($id, 'badge')
         );
     }
 
     /**
-     * build() prints on the template's page: a postcard badge is 100 x 150 mm portrait, a
+     * build() prints on the template's page: a badge is a 100 x 148 mm hagaki, portrait, a
      * business card 91 x 55 mm landscape, a ticket A4.
      */
     public function test_build_uses_the_page_size(): void {
@@ -315,7 +315,7 @@ final class pdf_generator_test extends advanced_testcase {
 
         $pdf = pdf_generator::build($confcheckin, $tickettype, $ticket, $user, 'badge');
         $this->assertEqualsWithDelta(100, $pdf->getPageWidth(), 0.01);
-        $this->assertEqualsWithDelta(150, $pdf->getPageHeight(), 0.01);
+        $this->assertEqualsWithDelta(148, $pdf->getPageHeight(), 0.01);
         $this->assertEqualsWithDelta(6, $pdf->getMargins()['left'], 0.01);
 
         $pdf = pdf_generator::build($confcheckin, $tickettype, $ticket, $user, 'ticket');
@@ -399,7 +399,7 @@ final class pdf_generator_test extends advanced_testcase {
         $this->assertNotNull($pdf);
         $this->assertSame(3, $pdf->getNumPages());
         $this->assertEqualsWithDelta(100, $pdf->getPageWidth(), 0.01);
-        $this->assertEqualsWithDelta(150, $pdf->getPageHeight(), 0.01);
+        $this->assertEqualsWithDelta(148, $pdf->getPageHeight(), 0.01);
         $this->assertStringStartsWith('%PDF', $pdf->Output('', 'S'));
 
         $this->assertNull(pdf_generator::build_combined($confcheckin, [$otherticket->id => $otherticket], 'badge'));

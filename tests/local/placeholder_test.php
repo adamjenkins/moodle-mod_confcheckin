@@ -204,7 +204,7 @@ final class placeholder_test extends advanced_testcase {
             'timecreated' => 1799074800,
         ];
         $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $user, 'receipt');
-        $this->assertStringContainsString('style="width:80px;height:80px;"', $context['qrcodesmall']);
+        $this->assertStringContainsString('style="width:56px;height:56px;"', $context['qrcodesmall']);
         $this->assertStringContainsString('style="width:120px;height:120px;"', $context['qrcode']);
         // A QR image too, only printed smaller (the PNG bytes may differ between two renders).
         $this->assertStringStartsWith('<img src="data:image/png;base64,', $context['qrcodesmall']);

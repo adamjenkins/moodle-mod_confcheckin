@@ -78,6 +78,7 @@ $form->set_data((object) [
     'presentationinfoformat' => $existing->presentationinfoformat ?? '',
     'pagesize'               => $pagesetup['pagesize'],
     'pagemargin'             => $pagesetup['margin'],
+    'bleed'                  => $pagesetup['bleed'],
 ]);
 
 if ($form->is_cancelled()) {
@@ -92,6 +93,7 @@ if ($form->is_cancelled()) {
         'presentationinfoformat' => $data->presentationinfoformat,
         'pagesize'               => $data->pagesize,
         'pagemargin'             => pdf_generator::clamp_margin($data->pagesize, (int) $data->pagemargin),
+        'bleed'                  => in_array((int) $data->bleed, pdf_generator::BLEEDS, true) ? (int) $data->bleed : 0,
         'timemodified'           => $now,
     ];
 

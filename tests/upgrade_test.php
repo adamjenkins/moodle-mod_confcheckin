@@ -70,7 +70,9 @@ final class upgrade_test extends advanced_testcase {
             $row = $DB->get_record('confcheckin_template', ['id' => $set], '*', MUST_EXIST);
             $this->assertSame('a6', $row->pagesize, "Run $run");
             $this->assertSame(5, (int) $row->pagemargin, "Run $run");
+            // The 2026121500 step's bleed: none for every template saved before it (the PDFs stay as they were).
+            $this->assertSame(0, (int) $row->bleed, "Run $run");
         }
-        $this->assertSame('2026121400', get_config('mod_confcheckin', 'version'));
+        $this->assertSame('2026121500', get_config('mod_confcheckin', 'version'));
     }
 }
