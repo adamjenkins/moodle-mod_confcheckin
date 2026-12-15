@@ -18,6 +18,7 @@ namespace mod_confcheckin\external;
 
 use core_external\external_api;
 use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use mod_confcheckin\local\scan_service;
@@ -72,12 +73,24 @@ class scan extends external_api {
         $confcheckin = $DB->get_record('confcheckin', ['id' => $cm->instance], '*', MUST_EXIST);
         $result = scan_service::scan($cm, $confcheckin, $params['checkpointid'], $params['token'], (int) $USER->id);
 
+        return self::result_values($result);
+    }
+
+    /**
+     * The result the scanner shows, as returned: never the pass, the scan id or anything else.
+     *
+     * @param array $result A scan_service result
+     * @return array
+     */
+    public static function result_values(array $result): array {
         return [
-            'outcome' => $result['outcome'],
-            'colour'  => $result['colour'],
-            'title'   => $result['title'],
-            'name'    => $result['name'],
-            'detail'  => $result['detail'],
+            'outcome'   => $result['outcome'],
+            'colour'    => $result['colour'],
+            'title'     => $result['title'],
+            'name'      => $result['name'],
+            'detail'    => $result['detail'],
+            'canwalkin' => (bool) $result['canwalkin'],
+            'doortypes' => $result['doortypes'],
         ];
     }
 
@@ -88,11 +101,16 @@ class scan extends external_api {
      */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
-            'outcome' => new external_value(PARAM_ALPHA, 'admitted, repeat, noticket, unknown or wrongevent'),
-            'colour'  => new external_value(PARAM_ALPHA, 'green, amber or red'),
-            'title'   => new external_value(PARAM_TEXT, 'The big line: what happened'),
-            'name'    => new external_value(PARAM_TEXT, 'The pass holder\'s full name, or empty'),
-            'detail'  => new external_value(PARAM_TEXT, 'A smaller line: when admitted before, or the tickets held'),
+            'outcome'   => new external_value(PARAM_ALPHA, 'admitted, walkin, repeat, noticket, unknown or wrongevent'),
+            'colour'    => new external_value(PARAM_ALPHA, 'green, amber or red'),
+            'title'     => new external_value(PARAM_TEXT, 'The big line: what happened'),
+            'name'      => new external_value(PARAM_TEXT, 'The pass holder\'s full name, or empty'),
+            'detail'    => new external_value(PARAM_TEXT, 'A smaller line: when admitted before, or the tickets held'),
+            'canwalkin' => new external_value(PARAM_BOOL, 'Whether the scanner may let this person in anyway'),
+            'doortypes' => new external_multiple_structure(new external_single_structure([
+                'id'   => new external_value(PARAM_INT, 'A ticket type that admits here'),
+                'name' => new external_value(PARAM_TEXT, 'Its name'),
+            ]), 'The door tickets the scanner may issue (noticket only)'),
         ]);
     }
 }

@@ -12,6 +12,7 @@
         <FIELD NAME="introformat" TYPE="int" LENGTH="4" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Format of the intro field"/>
         <FIELD NAME="confprogramcmid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Course-module id of the mod_confprogram instance this checkin instance checks presenter-ticket eligibility against. Nullable (Phase 4.3): unlike mod_confscheduler's confprogramcmid (a hard requirement), a confcheckin instance with no link simply has no usable presenteronly ticket types -- see classes/local/eligibility.php's docblock for the exact behaviour"/>
         <FIELD NAME="paymentaccountid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="core_payment account id (payment.accountid) this instance's paid ticket types are payable to. Nullable: an instance selling only free/promo ticket types never needs one. Not a real foreign key: core_payment's account table lives outside this plugin's install.xml lineage"/>
+        <FIELD NAME="walkincertificate" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a person let in without a ticket (a walk-in) at a checkpoint that counts for attendance earns the certificate too (owner, 2026-12-15)"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>
@@ -56,9 +57,10 @@
         <FIELD NAME="confcheckin" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin table"/>
         <FIELD NAME="tickettypeid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin_tickettype table"/>
         <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to user table; the ticket holder"/>
-        <FIELD NAME="origin" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" DEFAULT="purchase" COMMENT="One of purchase, free, promo or grant (Phase 4.5 follow-up: auto-granted via a linked group/enrolment method); enforced in PHP, not a DB CHECK constraint"/>
+        <FIELD NAME="origin" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" DEFAULT="purchase" COMMENT="One of purchase, free, promo, grant, door (issued at a checkpoint) or sponsor (given by a sponsor; step 5) (Phase 4.5 follow-up: auto-granted via a linked group/enrolment method); enforced in PHP, not a DB CHECK constraint"/>
         <FIELD NAME="promocodeid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="References confcheckin_promocode.id when origin = promo, else null. Deliberately not declared as a DB-level foreign key, matching the exact key list this table was specified with"/>
         <FIELD NAME="qrtoken" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="A unique, non-guessable random token identifying this ticket's QR code. MUST be generated from a cryptographically-random source (e.g. random_bytes()/random_string(), never a sequential or predictable value) when implemented in a later phase -- a guessable token would let anyone forge/scan another attendee's check-in"/>
+        <FIELD NAME="note" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false" COMMENT="A note the door staff wrote when issuing a door ticket (origin door), else null"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>

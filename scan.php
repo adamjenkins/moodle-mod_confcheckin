@@ -140,6 +140,19 @@ echo html_writer::end_tag('label');
 // result banner below).
 echo html_writer::div('', 'mod_confcheckin-scanner-error alert alert-danger', ['hidden' => 'hidden', 'role' => 'alert']);
 
+// The result, ABOVE the camera so a phone shows it without scrolling (2026-12-15): a big green,
+// amber or red panel with a title, the person's name and a detail line, filled by
+// amd/src/scanner.js; its space is kept while empty so the camera does not jump. It is the only
+// place a result shows: aria-live reads it to screen readers, and there is no second list.
+echo html_writer::div(
+    html_writer::div(get_string('scanready', 'confcheckin'), 'mod_confcheckin-scanner-result-detail'),
+    'mod_confcheckin-scanner-result',
+    ['aria-live' => 'polite']
+);
+// After a red "no ticket" result, for staff with mod/confcheckin:admitwalkin: "Let in anyway"
+// and a door ticket of each type that admits here, with a note (filled by the scanner).
+echo html_writer::div('', 'mod_confcheckin-scanner-actions', ['hidden' => 'hidden']);
+
 // A wrapper around <video> (user request, 2026-07-08): gives the border-flash-green
 // success cue somewhere to paint (a border directly on <video> would be clipped/replaced
 // oddly across browsers when the element's own aspect ratio changes), and somewhere to
@@ -165,11 +178,6 @@ echo html_writer::tag('i', '', [
 ]);
 echo html_writer::end_div();
 
-// The result: a big green, amber or red panel with a title, the person's name and a detail line,
-// filled by amd/src/scanner.js.
-echo html_writer::div('', 'mod_confcheckin-scanner-result', ['aria-live' => 'polite']);
-echo html_writer::start_tag('ul', ['class' => 'mod_confcheckin-scanner-log']);
-echo html_writer::end_tag('ul');
 
 echo html_writer::end_div();
 

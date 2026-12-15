@@ -31,7 +31,11 @@ namespace mod_confcheckin\local;
  * what outcome. A scan that is not this activity's pass records no person.
  *
  * Attendance in person, which earns the certificate, is an admitted scan at a checkpoint that
- * counts for attendance.
+ * counts for attendance, or a walk-in there when the activity's walkincertificate is on.
+ *
+ * On a "noticket" result, a scanner who holds mod/confcheckin:admitwalkin is offered "Let in
+ * anyway" (admit_walkin(): outcome walkin) and a door ticket of each type that admits there
+ * (issue_door_ticket(): a ticket of origin door with a note, then an admission).
  *
  * The scanner sees only what the door needs: the name, the admitting ticket type, the types held
  * on a red result, and the time and scanner of an earlier admission.
@@ -42,7 +46,7 @@ namespace mod_confcheckin\local;
  */
 class scan_service {
     /** @var string[] Outcomes that mean the person came in. */
-    public const ENTERED = ['admitted'];
+    public const ENTERED = ['admitted', 'walkin'];
 
     /**
      * The scan day, YYYYMMDD in the site's time zone, for daily checkpoints.
@@ -95,6 +99,14 @@ class scan_service {
             }
         }
 
+        $earlier = self::earlier_entry($checkpoint, (int) $pass->userid, $now);
+        if (!$admitting && $earlier) {
+            // Let in here before without a ticket (a walk-in): amber, as any second scan.
+            $scanid = self::record($confcheckinid, $checkpoint, (int) $pass->userid, 0, $scannedby, 'repeat', $now);
+            $title = get_string('scan:repeat', 'confcheckin', get_string('scan:walkinlabel', 'confcheckin'));
+            return self::result('repeat', $title, $name, self::repeat_detail($earlier), 0, $scanid);
+        }
+
         if (!$admitting) {
             $held = array_unique(array_map(fn($t) => self::type_name($t->typename, $context), $tickets));
             $detail = $held
@@ -102,17 +114,17 @@ class scan_service {
                 : get_string('scan:holdsnone', 'confcheckin');
             $scanid = self::record($confcheckinid, $checkpoint, (int) $pass->userid, 0, $scannedby, 'noticket', $now);
             $title = get_string('scan:noticket', 'confcheckin', self::checkpoint_name($checkpoint, $context));
-            return self::result('noticket', $title, $name, $detail, (int) $pass->id, $scanid);
+            $result = self::result('noticket', $title, $name, $detail, (int) $pass->id, $scanid);
+            if (has_capability('mod/confcheckin:admitwalkin', $context, $scannedby)) {
+                $result['canwalkin'] = true;
+                $result['doortypes'] = self::door_types($checkpoint, $context);
+            }
+            return $result;
         }
 
         $typename = self::type_name($admitting->typename, $context);
-        $earlier = self::earlier_entry($checkpoint, (int) $pass->userid, $now);
         if ($earlier) {
-            $scanner = \core_user::get_user((int) $earlier->scannedby);
-            $detail = get_string('scan:repeatdetail', 'confcheckin', (object) [
-                'time' => userdate((int) $earlier->timecreated, get_string('strftimetime', 'langconfig')),
-                'by'   => $scanner ? fullname($scanner) : '-',
-            ]);
+            $detail = self::repeat_detail($earlier);
             $scanid = self::record(
                 $confcheckinid,
                 $checkpoint,
@@ -128,6 +140,20 @@ class scan_service {
         $userid = (int) $pass->userid;
         $scanid = self::record($confcheckinid, $checkpoint, $userid, (int) $admitting->id, $scannedby, 'admitted', $now);
         return self::result('admitted', get_string('scan:admitted', 'confcheckin', $typename), $name, '', 0, $scanid);
+    }
+
+    /**
+     * When and by whom a person was first let in: the amber result's detail line.
+     *
+     * @param \stdClass $earlier The earlier scan
+     * @return string
+     */
+    protected static function repeat_detail(\stdClass $earlier): string {
+        $scanner = \core_user::get_user((int) $earlier->scannedby);
+        return get_string('scan:repeatdetail', 'confcheckin', (object) [
+            'time' => userdate((int) $earlier->timecreated, get_string('strftimetime', 'langconfig')),
+            'by'   => $scanner ? fullname($scanner) : '-',
+        ]);
     }
 
     /**
@@ -178,6 +204,133 @@ class scan_service {
      */
     protected static function entered_outcomes(int $confcheckinid): array {
         return self::ENTERED;
+    }
+
+    /**
+     * The outcomes that prove attendance at a checkpoint that counts for it: an admission, and a
+     * walk-in when the activity's walkincertificate is on (owner, 2026-12-15: "Walk in at the
+     * entry point still earns a certificate").
+     *
+     * @param int $confcheckinid The confcheckin instance id
+     * @return string[]
+     */
+    protected static function attendance_outcomes(int $confcheckinid): array {
+        global $DB;
+        $walkin = (int) $DB->get_field('confcheckin', 'walkincertificate', ['id' => $confcheckinid]);
+        return $walkin ? ['admitted', 'walkin'] : ['admitted'];
+    }
+
+    /**
+     * The ticket types a door ticket can be issued for at a checkpoint: those that admit there.
+     *
+     * @param \stdClass $checkpoint The checkpoint
+     * @param \context $context The activity context
+     * @return array[] Each ['id' => int, 'name' => string], in the types' order
+     */
+    public static function door_types(\stdClass $checkpoint, \context $context): array {
+        global $DB;
+        $types = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $checkpoint->confcheckin], 'sortorder, id', 'id, name');
+        $result = [];
+        foreach ($types as $type) {
+            if (checkpoint_service::admits($checkpoint, (int) $type->id)) {
+                $result[] = ['id' => (int) $type->id, 'name' => self::type_name($type->name, $context)];
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Finds the pass holder for an action after a scan (walk-in, door ticket): the same binding
+     * as scan(), to the activity and the scanner's groups.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \stdClass $confcheckin The instance whose capability the caller checked
+     * @param string $token The scanned pass token
+     * @param int $by The scanner
+     * @return \stdClass The pass
+     * @throws \moodle_exception error:invalidqrtoken or error:qrtokenwrongevent
+     */
+    protected static function holder_pass($cm, \stdClass $confcheckin, string $token, int $by): \stdClass {
+        $pass = pass_service::find_for_instance((int) $confcheckin->id, $token);
+        $context = \context_module::instance($cm->id);
+        if (!instance_helper::can_access_holder($cm, $context, (int) $pass->userid, $by)) {
+            throw new \moodle_exception('error:invalidqrtoken', 'confcheckin');
+        }
+        return $pass;
+    }
+
+    /**
+     * Lets a person in without a ticket that admits at the checkpoint (a walk-in). Already in
+     * here: the amber result, nothing recorded twice.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \stdClass $confcheckin The instance whose capability the caller checked
+     * @param int $checkpointid The checkpoint, bound to $confcheckin here
+     * @param string $token The scanned pass token
+     * @param int $by The door staff, who holds mod/confcheckin:admitwalkin
+     * @return array The scanner's result, as scan()
+     */
+    public static function admit_walkin($cm, \stdClass $confcheckin, int $checkpointid, string $token, int $by): array {
+        $context = \context_module::instance($cm->id);
+        require_capability('mod/confcheckin:admitwalkin', $context, $by);
+        $checkpoint = checkpoint_service::get_in_instance((int) $confcheckin->id, $checkpointid);
+        $pass = self::holder_pass($cm, $confcheckin, $token, $by);
+        $user = \core_user::get_user((int) $pass->userid);
+        $name = $user ? fullname($user) : '';
+        $now = time();
+        if (self::earlier_entry($checkpoint, (int) $pass->userid, $now)) {
+            return self::scan($cm, $confcheckin, $checkpointid, $token, $by);
+        }
+        $scanid = self::record((int) $confcheckin->id, $checkpoint, (int) $pass->userid, 0, $by, 'walkin', $now);
+        $title = get_string('scan:walkin', 'confcheckin', self::checkpoint_name($checkpoint, $context));
+        return self::result('walkin', $title, $name, '', 0, $scanid);
+    }
+
+    /**
+     * Issues a door ticket of a type that admits at the checkpoint, with the door staff's note,
+     * and admits the person with it.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \stdClass $confcheckin The instance whose capability the caller checked
+     * @param int $checkpointid The checkpoint, bound to $confcheckin here
+     * @param string $token The scanned pass token
+     * @param int $tickettypeid The ticket type, bound to $confcheckin and to the checkpoint here
+     * @param string $note The door staff's note (plain text, up to 255 characters)
+     * @param int $by The door staff, who holds mod/confcheckin:admitwalkin
+     * @return array The scanner's result, as scan()
+     * @throws \moodle_exception error:invalidtickettype for a type of another activity or one
+     *     that does not admit here; error:tickettypesoldout when it is full
+     */
+    public static function issue_door_ticket(
+        $cm,
+        \stdClass $confcheckin,
+        int $checkpointid,
+        string $token,
+        int $tickettypeid,
+        string $note,
+        int $by
+    ): array {
+        global $DB;
+        $context = \context_module::instance($cm->id);
+        require_capability('mod/confcheckin:admitwalkin', $context, $by);
+        $checkpoint = checkpoint_service::get_in_instance((int) $confcheckin->id, $checkpointid);
+        $tickettype = $DB->get_record('confcheckin_tickettype', ['id' => $tickettypeid, 'confcheckin' => $confcheckin->id]);
+        if (!$tickettype || !checkpoint_service::admits($checkpoint, (int) $tickettype->id)) {
+            throw new \moodle_exception('error:invalidtickettype', 'confcheckin');
+        }
+        $pass = self::holder_pass($cm, $confcheckin, $token, $by);
+        $note = \core_text::substr(trim(clean_param($note, PARAM_TEXT)), 0, 255);
+        $ticket = ticket_service::issue_special_ticket(
+            (int) $confcheckin->id,
+            (int) $tickettype->id,
+            (int) $pass->userid,
+            'door',
+            ['note' => $note === '' ? null : $note]
+        );
+        $user = \core_user::get_user((int) $pass->userid);
+        $scanid = self::record((int) $confcheckin->id, $checkpoint, (int) $pass->userid, (int) $ticket->id, $by, 'admitted', time());
+        $title = get_string('scan:doorticket', 'confcheckin', self::type_name($tickettype->name, $context));
+        return self::result('admitted', $title, $user ? fullname($user) : '', '', 0, $scanid);
     }
 
     /**
@@ -235,7 +388,7 @@ class scan_service {
      */
     public static function attendance_times(int $confcheckinid, ?int $userid = null): array {
         global $DB;
-        [$insql, $params] = $DB->get_in_or_equal(static::entered_outcomes($confcheckinid), SQL_PARAMS_NAMED);
+        [$insql, $params] = $DB->get_in_or_equal(static::attendance_outcomes($confcheckinid), SQL_PARAMS_NAMED);
         $params['confcheckin'] = $confcheckinid;
         $where = '';
         if ($userid !== null) {
@@ -361,8 +514,10 @@ class scan_service {
         int $passid,
         int $scanid
     ): array {
-        $colours = ['admitted' => 'green', 'repeat' => 'amber'];
+        $colours = ['admitted' => 'green', 'walkin' => 'green', 'repeat' => 'amber'];
         return [
+            'canwalkin' => false,
+            'doortypes' => [],
             'outcome' => $outcome,
             'colour'  => $colours[$outcome] ?? 'red',
             'title'   => $title,

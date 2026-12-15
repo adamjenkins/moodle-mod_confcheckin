@@ -473,6 +473,52 @@ class ticket_service {
     }
 
     /**
+     * Issues a ticket at a checkpoint (origin door, with the door staff's note), or a sponsor's
+     * guest ticket (origin sponsor). Capacity is reserved as for any other ticket; the price,
+     * eligibility and the per-person limit are not applied: someone with the right to do this
+     * decided it. The caller has bound the ticket type to the instance and checked the right.
+     *
+     * @param int $confcheckinid The confcheckin instance id
+     * @param int $tickettypeid The ticket type, of this instance
+     * @param int $userid The holder
+     * @param string $origin door or sponsor
+     * @param array $extra More ticket fields: note, sponsorid, grantedby
+     * @return \stdClass The new ticket
+     * @throws \moodle_exception error:tickettypesoldout when the type is full
+     */
+    public static function issue_special_ticket(
+        int $confcheckinid,
+        int $tickettypeid,
+        int $userid,
+        string $origin,
+        array $extra = []
+    ): \stdClass {
+        global $DB;
+
+        if (!in_array($origin, ['door', 'sponsor'], true)) {
+            throw new \coding_exception('Unknown special ticket origin: ' . $origin);
+        }
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            $tickettype = self::lock_tickettype($confcheckinid, $tickettypeid);
+            self::reserve_capacity_locked($tickettype);
+            $ticket = self::insert_ticket(
+                $confcheckinid,
+                (int) $tickettype->id,
+                $userid,
+                $origin,
+                null,
+                $tickettype->addtogroupid !== null ? (int) $tickettype->addtogroupid : null,
+                $extra
+            );
+            $transaction->allow_commit();
+            return $ticket;
+        } catch (\Throwable $e) {
+            $transaction->rollback($e);
+        }
+    }
+
+    /**
      * Revokes (permanently deletes) an issued ticket and its check-in record, if
      * any, decrementing the ticket type's soldcount so the freed capacity becomes
      * available again. This is the only way a confcheckin_ticket row is ever
@@ -1073,6 +1119,7 @@ class ticket_service {
      * @param int|null $addtogroupid The ticket type's addtogroupid (user request, 2026-07-07),
      *        or null for no auto-add. Every caller already has the locked ticket type record
      *        in scope, so this is passed rather than re-fetched here.
+     * @param array $extra More fields: note (door tickets), sponsorid and grantedby (guest tickets)
      * @return \stdClass The newly-inserted confcheckin_ticket record
      */
     private static function insert_ticket(
@@ -1081,7 +1128,8 @@ class ticket_service {
         int $userid,
         string $origin,
         ?int $promocodeid,
-        ?int $addtogroupid = null
+        ?int $addtogroupid = null,
+        array $extra = []
     ): \stdClass {
         global $DB;
 
@@ -1096,6 +1144,9 @@ class ticket_service {
             'timecreated'   => $now,
             'timemodified'  => $now,
         ];
+        foreach (array_intersect_key($extra, array_flip(['note', 'sponsorid', 'grantedby'])) as $field => $value) {
+            $record->$field = $value;
+        }
 
         $record->id = $DB->insert_record('confcheckin_ticket', $record);
         // The person's pass, the QR code their badge prints, comes with their first ticket here.

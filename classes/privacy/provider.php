@@ -242,6 +242,7 @@ class provider implements
             'promocodeid'  => 'privacy:metadata:confcheckin_ticket:promocodeid',
             'origin'       => 'privacy:metadata:confcheckin_ticket:origin',
             'qrtoken'      => 'privacy:metadata:confcheckin_ticket:qrtoken',
+            'note'         => 'privacy:metadata:confcheckin_ticket:note',
             'timecreated'  => 'privacy:metadata:confcheckin_ticket:timecreated',
             'timemodified' => 'privacy:metadata:confcheckin_ticket:timemodified',
         ], 'privacy:metadata:confcheckin_ticket');
@@ -499,6 +500,7 @@ class provider implements
                             ? format_string($tickettypenames[$ticket->tickettypeid], true, ['context' => $context])
                             : null,
                         'origin'       => $ticket->origin,
+                        'note'         => $ticket->note,
                         'qrtoken'      => $ticket->qrtoken,
                         'timecreated'  => \core_privacy\local\request\transform::datetime($ticket->timecreated),
                         'timemodified' => \core_privacy\local\request\transform::datetime($ticket->timemodified),

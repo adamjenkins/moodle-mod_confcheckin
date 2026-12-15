@@ -2,9 +2,10 @@
 
 ## [Unreleased]
 
-`$plugin->version` 2026120600 -> 2026121502 (schema changes: three columns on
+`$plugin->version` 2026120600 -> 2026121503 (schema changes: three columns on
 `confcheckin_template`; the new tables `confcheckin_pass`, `confcheckin_checkpoint`,
-`confcheckin_checkpoint_type` and `confcheckin_scan`); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
+`confcheckin_checkpoint_type` and `confcheckin_scan`; `confcheckin.walkincertificate`,
+`confcheckin_ticket.note`); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
 2026-12-14: "the badges are going to be Japanese postcard style size. That means 100
 millimeters wide by 150 millimeters tall ... Affiliation on the badge would definitely be a
 plus ... Bold would probably be better ... Definitely need the ability to print all the badges
@@ -35,6 +36,20 @@ at once").
   "Already admitted" with when and by whom, red "No ticket for <checkpoint>" naming the tickets
   the person does hold, red "Badge not recognised" (also for a holder outside the scanner's
   groups), red "This badge is for another event". New web service `mod_confcheckin_scan`.
+- Walk-ins and door tickets (owner, 2026-12-15: "Let in anyway, issue a free door ticket also
+  sounds pretty good"). After a red "no ticket" result, staff with the new capability
+  `mod/confcheckin:admitwalkin` (editing teachers and managers) get "Let in anyway" and a door
+  ticket for each ticket type that admits at the checkpoint, with an optional note. A walk-in is
+  logged as such and shows amber when scanned again; a door ticket has origin "Issued at the
+  door", keeps the note, takes a place like any ticket, and admits the person at once. New web
+  services `mod_confcheckin_admit_walkin` and `mod_confcheckin_issue_door_ticket`.
+- Activity setting "Walk-ins earn the certificate" (`walkincertificate`, on by default and for
+  existing activities): a walk-in at a checkpoint that counts for attendance earns the
+  certificate (owner: "Walk in at the entry point still earns a certificate").
+- The scanner page: the result panel is now above the camera, so a phone shows it without
+  scrolling, with its space kept while empty; the separate scan log under it, which repeated
+  each result, is gone (the panel is read out to screen readers); bilingual names break at
+  " / " ("Individual participant /" then "一般参加"); the help text speaks of the badge's QR code.
 - Every scan is logged (`confcheckin_scan`), the refused ones too: where, who, by whom, when
   and the outcome. Backups carry checkpoints, and the scans with user data; a backup from
   before checkpoints restores with the default checkpoint and its check-ins as admissions.

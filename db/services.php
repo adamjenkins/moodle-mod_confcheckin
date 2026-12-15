@@ -39,6 +39,20 @@ $functions = [
         'ajax'         => true,
         'capabilities' => 'mod/confcheckin:scancheckin',
     ],
+    'mod_confcheckin_admit_walkin' => [
+        'classname'    => 'mod_confcheckin\external\admit_walkin',
+        'description'  => 'Lets the person whose pass was just scanned in without a ticket that admits at the checkpoint.',
+        'type'         => 'write',
+        'ajax'         => true,
+        'capabilities' => 'mod/confcheckin:scancheckin, mod/confcheckin:admitwalkin',
+    ],
+    'mod_confcheckin_issue_door_ticket' => [
+        'classname'    => 'mod_confcheckin\external\issue_door_ticket',
+        'description'  => 'Issues a door ticket to the person whose pass was just scanned, and admits them.',
+        'type'         => 'write',
+        'ajax'         => true,
+        'capabilities' => 'mod/confcheckin:scancheckin, mod/confcheckin:admitwalkin',
+    ],
     'mod_confcheckin_toggle_tickettype_visible' => [
         'classname'    => 'mod_confcheckin\external\toggle_tickettype_visible',
         'description'  => 'Sets a ticket type\'s visible flag, for the quick-toggle switch on the Manage ticket types page.',

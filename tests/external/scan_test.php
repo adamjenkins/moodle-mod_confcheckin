@@ -140,4 +140,39 @@ final class scan_test extends advanced_testcase {
         $this->expectException(\moodle_exception::class);
         scan::execute((int) $f->cm->id, (int) $f->checkpoint->id, $f->token);
     }
+
+    /**
+     * A scanner without mod/confcheckin:admitwalkin (a non-editing teacher given scancheckin)
+     * sees a red result without the walk-in actions and cannot call them; an editing teacher can.
+     */
+    public function test_walkin_needs_admitwalkin(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_fixture();
+        // A checkpoint that the attendee's Participant ticket does not admit at.
+        $reception = checkpoint_service::save((int) $f->confcheckin->id, (object) [
+            'name' => 'Reception', 'mode' => 'once', 'alltypes' => 0, 'countsforattendance' => 0,
+        ], []);
+        $role = $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        $context = \context_module::instance($f->cm->id);
+        assign_capability('mod/confcheckin:scancheckin', CAP_ALLOW, $role, $context->id);
+        $scanner = $this->getDataGenerator()->create_and_enrol($f->course, 'teacher');
+
+        $this->setUser($scanner);
+        $red = scan::execute((int) $f->cm->id, (int) $reception->id, $f->token);
+        $this->assertSame(['noticket', false], [$red['outcome'], $red['canwalkin']]);
+        try {
+            admit_walkin::execute((int) $f->cm->id, (int) $reception->id, $f->token);
+            $this->fail('A scanner without admitwalkin let someone in.');
+        } catch (\required_capability_exception $e) {
+            $this->assertSame('nopermissions', $e->errorcode);
+        }
+
+        $this->setUser($f->teacher);
+        $walkin = admit_walkin::clean_returnvalue(
+            admit_walkin::execute_returns(),
+            admit_walkin::execute((int) $f->cm->id, (int) $reception->id, $f->token)
+        );
+        $this->assertSame(['walkin', 'green'], [$walkin['outcome'], $walkin['colour']]);
+    }
 }

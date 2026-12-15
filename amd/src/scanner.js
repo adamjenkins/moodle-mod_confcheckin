@@ -19,12 +19,15 @@ import {get_strings as getStrings} from 'core/str';
 /**
  * QR check-in scanner (scan.php, camera-only rework 2026-07-09): submits a
  * scanned pass to mod_confcheckin_scan at the page's checkpoint and shows the
- * result inline, keeping a running log for the scanning session.
+ * result inline.
  *
  * Since checkpoints (2026-12-15) the result is a big panel in one of three
  * colours, each with its own sound, so the door can read it at a glance:
  * green (admitted), amber (already admitted here), red (no ticket that admits
- * here, or not a pass of this event).
+ * here, or not a pass of this event). After a red "no ticket" result, staff who
+ * may admit walk-ins get "Let in anyway" and a door ticket for each ticket type
+ * that admits here, with a note (mod_confcheckin_admit_walkin and
+ * mod_confcheckin_issue_door_ticket, sent the token just scanned).
  *
  * Camera starts automatically on page load -- there is no manual/typed input
  * path any more. Two decode strategies are supported, chosen once per page
@@ -48,8 +51,8 @@ import {get_strings as getStrings} from 'core/str';
  * so the operator can switch (e.g. front/back on a phone, or between
  * multiple webcams on a desktop).
  *
- * For attendee privacy, both the result panel and each scan-log entry
- * auto-clear a few seconds after being shown, so a scanned name never stays on
+ * For attendee privacy, the result panel auto-clears a few seconds after being
+ * shown (not while its walk-in actions wait for a choice), so a scanned name never stays on
  * screen indefinitely.
  *
  * @module     mod_confcheckin/scanner
@@ -93,23 +96,14 @@ const scanPass = (cmid, checkpointid, token) => Ajax.call([{
 }])[0];
 
 /**
- * Prepends a log entry (most recent scan first) to the running scan log,
- * removing it again after RESULT_HIDE_MS. Each entry's timeout closes over
- * that entry's own element reference, so a fast burst of scans always
- * removes the right node at the right time regardless of how many more
- * scans happen in between -- no shared timer/registry needed.
+ * Calls one of the red result's actions: mod_confcheckin_admit_walkin or
+ * mod_confcheckin_issue_door_ticket, for the token just scanned.
  *
- * @param {HTMLElement} logEl The <ul> log element
- * @param {String} text The log line text
- * @param {String} colour green, amber or red
+ * @param {String} methodname The web service
+ * @param {Object} args Its arguments
+ * @return {Promise}
  */
-const prependLogEntry = (logEl, text, colour) => {
-    const item = document.createElement('li');
-    item.className = {green: 'text-success', amber: 'text-warning-emphasis'}[colour] || 'text-danger';
-    item.textContent = text;
-    logEl.insertBefore(item, logEl.firstChild);
-    window.setTimeout(() => item.remove(), RESULT_HIDE_MS);
-};
+const callAction = (methodname, args) => Ajax.call([{methodname, args}])[0];
 
 /**
  * Plays the result colour's sound (TONES) via the Web Audio API (user request,
@@ -198,9 +192,11 @@ const flashCameraSuccess = (state) => {
  * @param {String} title The big line
  * @param {String} name The person's name, or ''
  * @param {String} detail A smaller line, or ''
+ * @param {Boolean} keep Keep it shown (while its actions wait for a choice)
  */
-const showResult = (state, colour, title, name = '', detail = '') => {
+const showResult = (state, colour, title, name = '', detail = '', keep = false) => {
     window.clearTimeout(state.resultHideTimeout);
+    hideActions(state);
     state.resultEl.className = 'mod_confcheckin-scanner-result'
         + (colour ? ` mod_confcheckin-scanner-result-${colour}` : '');
     state.resultEl.replaceChildren();
@@ -208,14 +204,123 @@ const showResult = (state, colour, title, name = '', detail = '') => {
         if (text) {
             const line = document.createElement('div');
             line.className = `mod_confcheckin-scanner-result-${part}`;
-            line.textContent = text;
+            appendBilingual(line, text);
             state.resultEl.appendChild(line);
         }
     });
-    state.resultHideTimeout = window.setTimeout(() => {
-        state.resultEl.replaceChildren();
-        state.resultEl.className = 'mod_confcheckin-scanner-result';
-    }, RESULT_HIDE_MS);
+    if (!keep) {
+        state.resultHideTimeout = window.setTimeout(() => resetResult(state), RESULT_HIDE_MS);
+    }
+};
+
+/**
+ * Empties the result panel back to its "ready" line.
+ *
+ * @param {Object} state The module state object
+ */
+const resetResult = (state) => {
+    hideActions(state);
+    state.resultEl.className = 'mod_confcheckin-scanner-result';
+    state.resultEl.replaceChildren();
+    const line = document.createElement('div');
+    line.className = 'mod_confcheckin-scanner-result-detail';
+    line.textContent = state.strings.scanready;
+    state.resultEl.appendChild(line);
+};
+
+/**
+ * Appends text to an element, breaking the line after each " / " so a bilingual name
+ * ("Individual participant / 一般参加") breaks between its languages, not inside a word.
+ *
+ * @param {HTMLElement} element The element
+ * @param {String} text Plain text
+ */
+const appendBilingual = (element, text) => {
+    text.split(' / ').forEach((part, index, parts) => {
+        element.appendChild(document.createTextNode(index < parts.length - 1 ? `${part} /` : part));
+        if (index < parts.length - 1) {
+            element.appendChild(document.createElement('br'));
+        }
+    });
+};
+
+/**
+ * Hides the red result's actions.
+ *
+ * @param {Object} state The module state object
+ */
+const hideActions = (state) => {
+    state.actionsEl.hidden = true;
+    state.actionsEl.replaceChildren();
+};
+
+/**
+ * Shows the scanner's result: the panel, its sound, the camera flash for a new admission, and
+ * after a red "no ticket" result the actions the staff may take.
+ *
+ * @param {Object} state The module state object
+ * @param {Object} result The web service's result
+ * @param {String} token The pass token the result is for
+ */
+const presentResult = (state, result, token) => {
+    const withActions = result.canwalkin;
+    showResult(state, result.colour, result.title, result.name, result.detail, withActions);
+    playTone(state, result.colour);
+    if (result.colour === 'green') {
+        flashCameraSuccess(state);
+    }
+    if (withActions) {
+        showActions(state, result, token);
+    }
+};
+
+/**
+ * Builds the red result's actions: a note, "Let in anyway", a door ticket per type, Cancel.
+ *
+ * @param {Object} state The module state object
+ * @param {Object} result The web service's result
+ * @param {String} token The pass token the actions are for
+ */
+const showActions = (state, result, token) => {
+    const args = {cmid: state.cmid, checkpointid: state.checkpointid, token};
+    const run = async(methodname, extra) => {
+        state.actionsEl.querySelectorAll('button, input').forEach((el) => {
+            el.disabled = true;
+        });
+        try {
+            presentResult(state, await callAction(methodname, {...args, ...extra}), token);
+        } catch (exception) {
+            showResult(state, 'red', exception.message || String(exception));
+            playTone(state, 'red');
+        }
+    };
+    const button = (text, className, handler) => {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = `btn ${className}`;
+        el.textContent = text;
+        el.addEventListener('click', handler);
+        state.actionsEl.appendChild(el);
+        return el;
+    };
+
+    const label = document.createElement('label');
+    label.className = 'mod_confcheckin-scanner-note';
+    label.textContent = state.strings.doornote;
+    const note = document.createElement('input');
+    note.type = 'text';
+    note.maxLength = 255;
+    note.className = 'form-control';
+    label.appendChild(note);
+    state.actionsEl.appendChild(label);
+
+    button(state.strings.letinanyway, 'btn-warning', () => run('mod_confcheckin_admit_walkin', {}));
+    result.doortypes.forEach((type) => {
+        button(`${state.strings.issuedoorticket}: ${type.name}`, 'btn-primary',
+            () => run('mod_confcheckin_issue_door_ticket', {tickettypeid: type.id, note: note.value}));
+    });
+    button(state.strings.cancel, 'btn-secondary', () => resetResult(state));
+    state.actionsEl.hidden = false;
 };
 
 /**
@@ -239,20 +344,14 @@ const submitToken = async(state, token) => {
 
     try {
         const result = await scanPass(state.cmid, state.checkpointid, trimmed);
-        showResult(state, result.colour, result.title, result.name, result.detail);
-        prependLogEntry(state.logEl, result.name ? `${result.title}: ${result.name}` : result.title, result.colour);
-        playTone(state, result.colour);
-        // The border flash and checkmark only for a new admission: a re-scan of a
-        // still-visible badge must not look like "this just worked" again.
-        if (result.colour === 'green') {
-            flashCameraSuccess(state);
-        }
+        // The border flash and checkmark only for a new admission (presentResult()): a
+        // re-scan of a still-visible badge must not look like "this just worked" again.
+        presentResult(state, result, trimmed);
 
         return result;
     } catch (exception) {
         const message = exception.message || String(exception);
         showResult(state, 'red', message);
-        prependLogEntry(state.logEl, message, 'red');
         playTone(state, 'red');
 
         return null;
@@ -608,6 +707,7 @@ export const init = async(cmid, checkpointid) => {
         scanning, scanwithcamera, cameraerror,
         cameraerrorDenied, cameraerrorNotfound, cameraerrorInsecurecontext,
         cameraerrorNotsupported, noqrdecodersupport,
+        scanready, doornote, letinanyway, issuedoorticket, cancel,
     ] = await getStrings([
         {key: 'scanning', component: 'mod_confcheckin'},
         {key: 'scanwithcamera', component: 'mod_confcheckin'},
@@ -617,12 +717,18 @@ export const init = async(cmid, checkpointid) => {
         {key: 'cameraerror_insecurecontext', component: 'mod_confcheckin'},
         {key: 'cameraerror_notsupported', component: 'mod_confcheckin'},
         {key: 'noqrdecodersupport', component: 'mod_confcheckin'},
+        {key: 'scanready', component: 'mod_confcheckin'},
+        {key: 'doornote', component: 'mod_confcheckin'},
+        {key: 'letinanyway', component: 'mod_confcheckin'},
+        {key: 'issuedoorticket', component: 'mod_confcheckin'},
+        {key: 'cancel', component: 'core'},
     ]);
 
     // The camera error keys are the camelCase forms of their lang strings' keys
     // (cameraerror_denied is cameraerrorDenied): see cameraErrorKeyFor().
     const strings = {
         scanning, scanwithcamera, cameraerror, noqrdecodersupport,
+        scanready, doornote, letinanyway, issuedoorticket, cancel,
         cameraerrorDenied, cameraerrorNotfound, cameraerrorInsecurecontext, cameraerrorNotsupported,
     };
 
@@ -631,7 +737,7 @@ export const init = async(cmid, checkpointid) => {
         checkpointid,
         resultEl: root.querySelector('.mod_confcheckin-scanner-result'),
         errorEl: root.querySelector('.mod_confcheckin-scanner-error'),
-        logEl: root.querySelector('.mod_confcheckin-scanner-log'),
+        actionsEl: root.querySelector('.mod_confcheckin-scanner-actions'),
         videoEl: root.querySelector('.mod_confcheckin-scanner-video'),
         videoWrapEl: root.querySelector('.mod_confcheckin-scanner-videowrap'),
         cameraSelectEl: root.querySelector('.mod_confcheckin-scanner-cameraselect'),

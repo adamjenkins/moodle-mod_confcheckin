@@ -57,7 +57,7 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         $userinfo = $this->get_setting_value('userinfo');
 
         $confcheckin = new backup_nested_element('confcheckin', ['id'], [
-            'name', 'intro', 'introformat', 'confprogramcmid', 'paymentaccountid',
+            'name', 'intro', 'introformat', 'confprogramcmid', 'paymentaccountid', 'walkincertificate',
             'timecreated', 'timemodified',
         ]);
 
@@ -82,7 +82,7 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
 
         $tickets = new backup_nested_element('tickets');
         $ticket = new backup_nested_element('ticket', ['id'], [
-            'tickettypeid', 'userid', 'origin', 'promocodeid', 'qrtoken', 'timecreated',
+            'tickettypeid', 'userid', 'origin', 'promocodeid', 'qrtoken', 'note', 'timecreated',
             'timemodified',
         ]);
 

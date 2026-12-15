@@ -334,4 +334,130 @@ final class scan_service_test extends advanced_testcase {
         $this->assertSame(0, $DB->count_records('confcheckin_checkpoint', ['confcheckin' => $id]));
         $this->assertSame(0, $DB->count_records('confcheckin_checkpoint_type', ['checkpointid' => $f->entry->id]));
     }
+
+    /**
+     * A red "no ticket" result offers staff who may admit walk-ins "Let in anyway" and a door
+     * ticket of each type that admits there; a scanner without that right gets neither.
+     */
+    public function test_red_result_offers_walkin_only_to_staff_who_may(): void {
+        $this->resetAfterTest();
+        $f = $this->create_activity();
+        $user = $this->getDataGenerator()->create_user();
+        ticket_service::issue_free_ticket((int) $f->confcheckin->id, $f->participant, (int) $user->id);
+
+        $plain = $this->getDataGenerator()->create_user();
+        $red = $this->scan($f, $f->receptionpoint, (int) $user->id, (int) $plain->id);
+        $this->assertSame(['noticket', false, []], [$red['outcome'], $red['canwalkin'], $red['doortypes']]);
+
+        $red = $this->scan($f, $f->receptionpoint, (int) $user->id, (int) get_admin()->id);
+        $this->assertTrue($red['canwalkin']);
+        $this->assertSame([['id' => $f->reception, 'name' => 'Reception']], $red['doortypes']);
+    }
+
+    /**
+     * A walk-in is green, a rescan of them amber, and at a checkpoint that counts it earns the
+     * certificate while the activity's walkincertificate is on (the default), not when off.
+     */
+    public function test_walkin_and_its_certificate(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_activity();
+        $id = (int) $f->confcheckin->id;
+        $admin = (int) get_admin()->id;
+        $user = $this->getDataGenerator()->create_user();
+        ticket_service::issue_free_ticket($id, $f->reception, (int) $user->id);
+        $token = pass_service::get_token($id, (int) $user->id);
+
+        $this->assertSame('red', $this->scan($f, $f->entry, (int) $user->id, $admin)['colour']);
+        $walkin = scan_service::admit_walkin($f->cm, $f->confcheckin, (int) $f->entry->id, $token, $admin);
+        $this->assertSame(['walkin', 'green'], [$walkin['outcome'], $walkin['colour']]);
+        $this->assertSame(['repeat', 'amber'], array_values(array_intersect_key(
+            $this->scan($f, $f->entry, (int) $user->id, $admin),
+            ['outcome' => 0, 'colour' => 0]
+        )));
+        // Letting them in twice records one walk-in.
+        scan_service::admit_walkin($f->cm, $f->confcheckin, (int) $f->entry->id, $token, $admin);
+        $this->assertSame(1, $DB->count_records('confcheckin_scan', ['userid' => $user->id, 'outcome' => 'walkin']));
+
+        $this->assertEquals(1, $DB->get_field('confcheckin', 'walkincertificate', ['id' => $id]));
+        $this->assertTrue(scan_service::has_attended($id, (int) $user->id));
+        $DB->set_field('confcheckin', 'walkincertificate', 0, ['id' => $id]);
+        $this->assertFalse(scan_service::has_attended($id, (int) $user->id));
+    }
+
+    /**
+     * A door ticket: of a type that admits at the checkpoint, origin door with the note, and the
+     * person admitted with it. A type that does not admit there, or of another course, is refused.
+     */
+    public function test_door_ticket(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_activity();
+        $other = $this->create_activity();
+        $id = (int) $f->confcheckin->id;
+        $admin = (int) get_admin()->id;
+        $user = $this->getDataGenerator()->create_user();
+        ticket_service::issue_free_ticket($id, $f->participant, (int) $user->id);
+        $token = pass_service::get_token($id, (int) $user->id);
+
+        foreach ([$f->participant, $other->reception] as $wrongtype) {
+            try {
+                $receptionid = (int) $f->receptionpoint->id;
+                scan_service::issue_door_ticket($f->cm, $f->confcheckin, $receptionid, $token, $wrongtype, '', $admin);
+                $this->fail('A ticket type that does not admit here was accepted.');
+            } catch (\moodle_exception $e) {
+                $this->assertSame('error:invalidtickettype', $e->errorcode);
+            }
+        }
+
+        $result = scan_service::issue_door_ticket(
+            $f->cm,
+            $f->confcheckin,
+            (int) $f->receptionpoint->id,
+            $token,
+            $f->reception,
+            ' Paid cash 3000 yen ',
+            $admin
+        );
+        $this->assertSame(['admitted', 'green'], [$result['outcome'], $result['colour']]);
+        $ticket = $DB->get_record('confcheckin_ticket', ['userid' => $user->id, 'tickettypeid' => $f->reception], '*', MUST_EXIST);
+        $this->assertSame(['door', 'Paid cash 3000 yen'], [$ticket->origin, $ticket->note]);
+        $this->assertTrue($DB->record_exists('confcheckin_scan', ['ticketid' => $ticket->id, 'outcome' => 'admitted']));
+        $this->assertSame('amber', $this->scan($f, $f->receptionpoint, (int) $user->id, $admin)['colour']);
+    }
+
+    /**
+     * Walk-ins and door tickets need mod/confcheckin:admitwalkin.
+     */
+    public function test_walkin_and_door_ticket_need_the_capability(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_activity();
+        $user = $this->getDataGenerator()->create_user();
+        $plain = $this->getDataGenerator()->create_user();
+        $token = pass_service::get_token((int) $f->confcheckin->id, (int) $user->id);
+
+        foreach (['walkin', 'door'] as $action) {
+            try {
+                if ($action === 'walkin') {
+                    scan_service::admit_walkin($f->cm, $f->confcheckin, (int) $f->entry->id, $token, (int) $plain->id);
+                } else {
+                    scan_service::issue_door_ticket(
+                        $f->cm,
+                        $f->confcheckin,
+                        (int) $f->entry->id,
+                        $token,
+                        $f->participant,
+                        '',
+                        (int) $plain->id
+                    );
+                }
+                $this->fail("$action without the capability was accepted.");
+            } catch (\required_capability_exception $e) {
+                $this->assertSame('nopermissions', $e->errorcode);
+            }
+        }
+        $this->assertSame(0, $DB->count_records('confcheckin_scan'));
+        $this->assertSame(0, $DB->count_records('confcheckin_ticket'));
+    }
 }

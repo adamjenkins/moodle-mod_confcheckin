@@ -167,4 +167,21 @@ final class upgrade_test extends advanced_testcase {
         }
         $this->assertTrue(\mod_confcheckin\local\scan_service::has_attended((int) $confcheckin->id, (int) $holder->id));
     }
+
+    /**
+     * 2026121503 adds walkincertificate, on for existing activities, and the door ticket note.
+     */
+    public function test_2026121503_adds_walkincertificate_and_note(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/confcheckin/db/upgrade.php');
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+        set_config('version', 2026121502, 'mod_confcheckin');
+        $this->assertTrue(xmldb_confcheckin_upgrade(2026121502));
+        $this->assertEquals(1, $DB->get_field('confcheckin', 'walkincertificate', ['id' => $confcheckin->id]));
+        $this->assertArrayHasKey('note', $DB->get_columns('confcheckin_ticket'));
+    }
 }

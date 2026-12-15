@@ -139,11 +139,15 @@
 }
 
 .mod_confcheckin-scanner-result {
-    margin-top: 1rem;
-    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+    padding: 1.25rem 1.5rem;
     border-radius: 6px;
+    border: 1px solid var(--bs-border-color, #dee2e6);
     font-weight: 600;
-    min-height: 1.5em;
+    min-height: 8rem;
+    /* Breaks CJK between words, never inside one; the scanner breaks bilingual names at " / ". */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
 }
 
 /* The scan result (2026-12-15): a full-width solid panel the door reads at a glance, left-aligned
@@ -151,8 +155,7 @@
 .mod_confcheckin-scanner-result-green,
 .mod_confcheckin-scanner-result-amber,
 .mod_confcheckin-scanner-result-red {
-    padding: 1.25rem 1.5rem;
-    min-height: 8rem;
+    border-color: transparent;
 }
 
 .mod_confcheckin-scanner-result-green {
@@ -208,11 +211,15 @@
     gap: 0.75rem;
 }
 
-.mod_confcheckin-scanner-log {
-    margin-top: 1rem;
-    padding-left: 1.25rem;
-    max-height: 20rem;
-    overflow-y: auto;
+.mod_confcheckin-scanner-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.mod_confcheckin-scanner-note {
+    flex-basis: 100%;
 }
 
 /* Ticket type marker preview on the ticket type management page. */

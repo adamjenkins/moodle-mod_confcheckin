@@ -384,5 +384,21 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121502, 'confcheckin');
     }
 
+    if ($oldversion < 2026121503) {
+        // Walk-ins and door tickets (owner, 2026-12-15): whether a walk-in earns the certificate,
+        // default yes, and the door staff's note on a door ticket.
+        $table = new xmldb_table('confcheckin');
+        $field = new xmldb_field('walkincertificate', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'paymentaccountid');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $table = new xmldb_table('confcheckin_ticket');
+        $field = new xmldb_field('note', XMLDB_TYPE_CHAR, '255', null, null, null, null, 'qrtoken');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026121503, 'confcheckin');
+    }
+
     return true;
 }

@@ -75,6 +75,20 @@ $capabilities = [
         ],
     ],
 
+    // At a checkpoint, let in a person whose badge shows no ticket that admits there (a
+    // walk-in), or issue them a door ticket (owner, 2026-12-15: "Let in anyway, issue a free
+    // door ticket also sounds pretty good"). Holders of scancheckin alone see the red result
+    // without these buttons.
+    'mod/confcheckin:admitwalkin' => [
+        'riskbitmask'  => RISK_PERSONAL,
+        'captype'      => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes'   => [
+            'editingteacher' => CAP_ALLOW,
+            'manager'        => CAP_ALLOW,
+        ],
+    ],
+
     // Bulk-download all attendees' badge/ticket PDFs. Flagged RISK_PERSONAL: unlike a
     // single-user download, this exposes other users' personal data in bulk.
     'mod/confcheckin:downloadbadges' => [

@@ -129,6 +129,12 @@ class mod_confcheckin_mod_form extends moodleform_mod {
             $mform->addHelpButton('paymentaccountid_text', 'paymentaccountid', 'confcheckin');
         }
 
+        // Walk-ins (owner, 2026-12-15): a person let in at the door without a ticket, at a
+        // checkpoint that counts for attendance, earns the certificate unless this is off.
+        $mform->addElement('advcheckbox', 'walkincertificate', get_string('walkincertificate', 'confcheckin'));
+        $mform->setDefault('walkincertificate', 1);
+        $mform->addHelpButton('walkincertificate', 'walkincertificate', 'confcheckin');
+
         // Standard module elements (visibility, groups, etc.).
         $this->standard_coursemodule_elements();
 
