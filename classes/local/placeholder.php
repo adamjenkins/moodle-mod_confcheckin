@@ -199,6 +199,12 @@ class placeholder {
     ): array {
         $course = get_course((int) $confcheckin->course);
 
+        // The QR code is the holder's pass in this activity, the same on every ticket they hold
+        // (owner, 2026-12-15). A stand-in ticket with no holder (a preview) keeps its own token.
+        $qrtoken = !empty($confcheckin->id) && !empty($ticket->userid) && !empty($ticket->id)
+            ? pass_service::get_token((int) $confcheckin->id, (int) $ticket->userid)
+            : (string) ($ticket->qrtoken ?? '');
+
         $context = [
             'fullname'          => s(fullname($user)),
             'email'             => s($user->email),
@@ -215,13 +221,13 @@ class placeholder {
             'coursefullname'    => format_string($course->fullname),
             'courseshortname'   => format_string($course->shortname),
             'origin'            => get_string('origin:' . $ticket->origin, 'confcheckin'),
-            'qrtoken'           => s($ticket->qrtoken),
+            'qrtoken'           => s($qrtoken),
             'ticketid'          => isset($ticket->id) ? (string) (int) $ticket->id : '',
             'ticketdate'        => !empty($ticket->timecreated)
                 ? s(userdate((int) $ticket->timecreated, '%Y-%m-%d', 99, false))
                 : '',
-            'qrcode'            => self::qr_image_tag($ticket->qrtoken),
-            'qrcodesmall'       => self::qr_image_tag($ticket->qrtoken, self::QR_SMALL_PX),
+            'qrcode'            => self::qr_image_tag($qrtoken),
+            'qrcodesmall'       => self::qr_image_tag($qrtoken, self::QR_SMALL_PX),
         ];
 
         $confprogramcmid = isset($confcheckin->confprogramcmid) ? (int) $confcheckin->confprogramcmid : null;
@@ -470,12 +476,12 @@ class placeholder {
     }
 
     /**
-     * Renders a unique QR code for a ticket's qrtoken as an inline base64 `<img>` tag,
+     * Renders the QR code of a pass token (pass_service) as an inline base64 `<img>` tag,
      * suitable for direct embedding in HTML that will be passed to TCPDF's writeHTML()
      * (which supports `data:image/...;base64,` image sources directly -- no temp file
      * needed).
      *
-     * @param string $qrtoken The confcheckin_ticket.qrtoken value to encode
+     * @param string $qrtoken The confcheckin_pass.token value to encode
      * @param int $px Printed width and height in px (TCPDF: 120 px is about 42 mm)
      * @return string An `<img>` tag with the QR code as an inline base64 PNG
      */

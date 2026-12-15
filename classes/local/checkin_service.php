@@ -17,13 +17,13 @@
 namespace mod_confcheckin\local;
 
 /**
- * Check-in recording (Phase 4.5): looks up a ticket by its scanned QR token and
- * records a confcheckin_checkin row for it.
+ * Check-in recording (Phase 4.5): looks up the holder by the scanned pass token (the badge's
+ * QR code, pass_service, 2026-12-15) and records a confcheckin_checkin row on their earliest
+ * ticket in this activity.
  *
- * A ticket's qrtoken is globally unique (see db/install.xml's own unique index),
- * so lookup does not need instance-scoping to find the row -- but the row found
- * MUST still belong to the confcheckin instance the scan happened in, or a staff
- * member at one event could accidentally (or a mischievous attendee could
+ * A pass token is globally unique (db/install.xml), so lookup does not need instance-scoping to
+ * find the row -- but the pass found MUST belong to the confcheckin instance the scan happened
+ * in, or a staff member at one event could accidentally (or a mischievous attendee could
  * deliberately) check themselves into a completely different event's instance.
  * That mismatch is reported with its own distinct message rather than a generic
  * "not found" -- unlike the enumeration-oracle-avoidance pattern used elsewhere in
@@ -45,37 +45,40 @@ namespace mod_confcheckin\local;
  */
 class checkin_service {
     /**
-     * Records a check-in for the ticket identified by a scanned QR token.
+     * Records a check-in for the person whose pass token was scanned.
      *
      * @param int $confcheckinid The confcheckin instance id the scan happened in
-     * @param string $qrtoken The scanned confcheckin_ticket.qrtoken value
+     * @param string $qrtoken The scanned pass token (confcheckin_pass.token)
      * @param int $scannedby The user id performing the scan
      * @param \cm_info|\stdClass|null $cm The activity's course module, to apply the group
      *     rule (instance_helper::can_access_holder()); the scanner web service always passes it
      * @return array{ticketid: int, fullname: string, tickettype: string, alreadycheckedin: bool}
-     * @throws \moodle_exception if no ticket has this token, it belongs to a different
-     *     instance, or its holder is outside the scanner's groups
+     * @throws \moodle_exception if no pass has this token, it belongs to a different instance,
+     *     its holder holds no ticket here, or is outside the scanner's groups
      */
     public static function record_checkin(int $confcheckinid, string $qrtoken, int $scannedby, $cm = null): array {
         global $DB;
 
-        $qrtoken = trim($qrtoken);
-        $ticket = $DB->get_record('confcheckin_ticket', ['qrtoken' => $qrtoken]);
-        if (!$ticket) {
-            throw new \moodle_exception('error:invalidqrtoken', 'confcheckin');
-        }
-        if ((int) $ticket->confcheckin !== $confcheckinid) {
-            throw new \moodle_exception('error:qrtokenwrongevent', 'confcheckin');
-        }
+        // The badge's QR code is the holder's pass in this activity (pass_service): bound to this
+        // instance, then to the holder's tickets here.
+        $pass = pass_service::find_for_instance($confcheckinid, $qrtoken);
         // In separate groups a scanner checks in only their own groups' holders, as the
         // check-in report does (preflight 1c, 2026-12-05). The unknown-token error, so a
         // scan reveals nothing about holders outside them.
         if (
             $cm !== null
-                && !instance_helper::can_access_holder($cm, \context_module::instance($cm->id), (int) $ticket->userid, $scannedby)
+                && !instance_helper::can_access_holder($cm, \context_module::instance($cm->id), (int) $pass->userid, $scannedby)
         ) {
             throw new \moodle_exception('error:invalidqrtoken', 'confcheckin');
         }
+        $tickets = $DB->get_records('confcheckin_ticket', ['confcheckin' => $confcheckinid, 'userid' => $pass->userid], 'id');
+        if (!$tickets) {
+            throw new \moodle_exception('error:invalidqrtoken', 'confcheckin');
+        }
+        // One check-in per person: on their earliest ticket, unless one of their tickets has one.
+        [$insql, $inparams] = $DB->get_in_or_equal(array_keys($tickets));
+        $checkedin = $DB->get_records_select('confcheckin_checkin', "ticketid $insql", $inparams, 'id', '*', 0, 1);
+        $ticket = $checkedin ? $tickets[reset($checkedin)->ticketid] : reset($tickets);
 
         $existing = $DB->get_record('confcheckin_checkin', ['ticketid' => $ticket->id]);
         if (!$existing) {

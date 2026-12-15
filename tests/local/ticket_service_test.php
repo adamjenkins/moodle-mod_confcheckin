@@ -486,7 +486,7 @@ final class ticket_service_test extends advanced_testcase {
         $staff = $this->getDataGenerator()->create_user();
 
         $ticket = ticket_service::issue_granted_ticket($confcheckinid, $tickettypeid, (int) $user->id);
-        checkin_service::record_checkin($confcheckinid, $ticket->qrtoken, (int) $staff->id);
+        checkin_service::record_checkin($confcheckinid, $this->pass($ticket), (int) $staff->id);
 
         ticket_service::revoke_ticket((int) $ticket->id);
 
@@ -1169,5 +1169,15 @@ final class ticket_service_test extends advanced_testcase {
         );
 
         $this->assertSame([], ticket_service::sort_tickets_by_holder([], 'lastname'));
+    }
+
+    /**
+     * The pass token (the badge's QR code) of a ticket's holder in the ticket's activity.
+     *
+     * @param \stdClass $ticket A confcheckin_ticket record
+     * @return string
+     */
+    private function pass(\stdClass $ticket): string {
+        return \mod_confcheckin\local\pass_service::get_token((int) $ticket->confcheckin, (int) $ticket->userid);
     }
 }

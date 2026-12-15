@@ -92,8 +92,9 @@ final class restore_confcheckin_test extends \restore_date_testcase {
             (int) $attendee->id
         );
         $oldqrtoken = $ticket->qrtoken;
+        $oldpass = \mod_confcheckin\local\pass_service::get_token((int) $confcheckin->id, (int) $attendee->id);
 
-        \mod_confcheckin\local\checkin_service::record_checkin((int) $confcheckin->id, $oldqrtoken, (int) $staff->id);
+        \mod_confcheckin\local\checkin_service::record_checkin((int) $confcheckin->id, $oldpass, (int) $staff->id);
 
         $newcourseid = $this->backup_and_restore($course);
 
@@ -125,6 +126,18 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         // The critical qrtoken check: regenerated, never the original value.
         $this->assertNotSame($oldqrtoken, $newticket->qrtoken);
         $this->assertSame(64, strlen($newticket->qrtoken));
+        // The pass, the badge's QR code, is made fresh too (owner, 2026-12-15): the old badge
+        // does not scan in the copy.
+        $newpass = $DB->get_record('confcheckin_pass', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
+        $this->assertSame((int) $newticket->userid, (int) $newpass->userid);
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $newpass->token);
+        $this->assertNotSame($oldpass, $newpass->token);
+        try {
+            \mod_confcheckin\local\pass_service::find_for_instance((int) $newconfcheckin->id, $oldpass);
+            $this->fail('The original badge scanned in the restored activity.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:qrtokenwrongevent', $e->errorcode);
+        }
 
         $newcheckin = $DB->get_record('confcheckin_checkin', ['ticketid' => $newticket->id], '*', MUST_EXIST);
         $this->assertSame((int) $staff->id, (int) $newcheckin->scannedby);

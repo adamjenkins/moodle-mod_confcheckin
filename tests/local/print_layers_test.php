@@ -160,7 +160,8 @@ final class print_layers_test extends advanced_testcase {
         }
         foreach ($tickets as $ticket) {
             // The 64-character token wraps across lines in a narrow cell: look for its start.
-            $this->assertStringNotContainsString($this->utf16(substr($ticket->qrtoken, 0, 12)), $bytes);
+            $token = \mod_confcheckin\local\pass_service::get_token((int) $confcheckin->id, (int) $ticket->userid);
+            $this->assertStringNotContainsString($this->utf16(substr($token, 0, 12)), $bytes);
         }
         // The holders' QR images are not in the file: the template has no images of its own, so
         // the only images are the blank stand-ins the layout was made with (one colour, white).
@@ -175,7 +176,9 @@ final class print_layers_test extends advanced_testcase {
             $this->assertStringContainsString($this->utf16($text), $bytes);
         }
         foreach ($tickets as $ticket) {
-            $this->assertStringContainsString($this->utf16(substr($ticket->qrtoken, 0, 12)), $bytes);
+            // [[qrtoken]] prints the holder's pass (2026-12-15).
+            $token = \mod_confcheckin\local\pass_service::get_token((int) $confcheckin->id, (int) $ticket->userid);
+            $this->assertStringContainsString($this->utf16(substr($token, 0, 12)), $bytes);
         }
         $this->assertStringNotContainsString($this->utf16('STATICHEAD'), $bytes);
         $this->assertStringNotContainsString($this->utf16('STATICFOOT'), $bytes);

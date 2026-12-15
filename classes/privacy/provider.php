@@ -251,6 +251,13 @@ class provider implements
             'timecreated' => 'privacy:metadata:confcheckin_checkin:timecreated',
         ], 'privacy:metadata:confcheckin_checkin');
 
+        $collection->add_database_table('confcheckin_pass', [
+            'userid'       => 'privacy:metadata:confcheckin_pass:userid',
+            'token'        => 'privacy:metadata:confcheckin_pass:token',
+            'timecreated'  => 'privacy:metadata:confcheckin_pass:timecreated',
+            'timemodified' => 'privacy:metadata:confcheckin_pass:timemodified',
+        ], 'privacy:metadata:confcheckin_pass');
+
         $collection->add_subsystem_link('core_payment', [], 'privacy:metadata:core_payment');
 
         // The sort each user chose by clicking a table header (2026-12-06, preflight 4a).
@@ -324,6 +331,15 @@ class provider implements
                  WHERE t.userid = :userid";
         $contextlist->add_from_sql($ticketsql, ['contextlevel' => CONTEXT_MODULE, 'userid' => $userid]);
 
+        $passsql = "SELECT ctx.id
+                  FROM {confcheckin_pass} p
+                  JOIN {confcheckin} cc ON cc.id = p.confcheckin
+                  JOIN {course_modules} cm ON cm.instance = cc.id
+                  JOIN {modules} m ON m.id = cm.module AND m.name = 'confcheckin'
+                  JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
+                 WHERE p.userid = :userid";
+        $contextlist->add_from_sql($passsql, ['contextlevel' => CONTEXT_MODULE, 'userid' => $userid]);
+
         $scannedbysql = "SELECT ctx.id
                   FROM {confcheckin_checkin} chk
                   JOIN {confcheckin_ticket} t ON t.id = chk.ticketid
@@ -363,6 +379,12 @@ class provider implements
         $userlist->add_from_sql(
             'userid',
             'SELECT userid FROM {confcheckin_ticket} WHERE confcheckin = :confcheckin',
+            ['confcheckin' => $cm->instance]
+        );
+
+        $userlist->add_from_sql(
+            'userid',
+            'SELECT userid FROM {confcheckin_pass} WHERE confcheckin = :confcheckin',
             ['confcheckin' => $cm->instance]
         );
 
@@ -451,6 +473,20 @@ class provider implements
                 );
             }
 
+            // The pass: that it exists and when its token was made. Not the token itself, which
+            // admits its bearer at the door: an export is a file that travels.
+            $pass = $DB->get_record('confcheckin_pass', ['confcheckin' => $cm->instance, 'userid' => $user->id]);
+            if ($pass) {
+                $writecontextdataonce();
+                writer::with_context($context)->export_data(
+                    [get_string('privacy:metadata:confcheckin_pass', 'confcheckin')],
+                    (object) [
+                        'timecreated'  => \core_privacy\local\request\transform::datetime($pass->timecreated),
+                        'timemodified' => \core_privacy\local\request\transform::datetime($pass->timemodified),
+                    ]
+                );
+            }
+
             $scannedsql = 'SELECT chk.id, chk.ticketid, chk.timecreated
                               FROM {confcheckin_checkin} chk
                               JOIN {confcheckin_ticket} t ON t.id = chk.ticketid
@@ -514,6 +550,7 @@ class provider implements
         }
 
         $DB->delete_records('confcheckin_ticket', ['confcheckin' => $cm->instance]);
+        $DB->delete_records('confcheckin_pass', ['confcheckin' => $cm->instance]);
 
         // Ticket rows were removed without revoke_ticket()'s per-ticket decrement,
         // so recompute soldcount from what actually remains (FABLE.md review,
@@ -569,6 +606,10 @@ class provider implements
                 'confcheckin' => $cm->instance,
                 'userid'      => $user->id,
             ]);
+            $DB->delete_records('confcheckin_pass', [
+                'confcheckin' => $cm->instance,
+                'userid'      => $user->id,
+            ]);
 
             // See delete_data_for_all_users_in_context()'s matching comment.
             \mod_confcheckin\local\ticket_service::recount_soldcount((int) $cm->instance);
@@ -621,6 +662,7 @@ class provider implements
         }
 
         $DB->delete_records_select('confcheckin_ticket', "confcheckin = :confcheckin AND userid $insql", $params);
+        $DB->delete_records_select('confcheckin_pass', "confcheckin = :confcheckin AND userid $insql", $params);
 
         // See delete_data_for_all_users_in_context()'s matching comment.
         \mod_confcheckin\local\ticket_service::recount_soldcount((int) $cm->instance);

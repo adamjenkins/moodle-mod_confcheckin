@@ -60,11 +60,14 @@ require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\local\checkin_service;
 use mod_confcheckin\local\instance_helper;
+use mod_confcheckin\local\pass_service;
 use mod_confcheckin\table\report_table;
 
 $id = required_param('id', PARAM_INT);
 $toggleticketid = optional_param('togglecheckin', 0, PARAM_INT);
 $targetstate = optional_param('checkedin', 0, PARAM_BOOL);
+$reissueuserid = optional_param('reissuepass', 0, PARAM_INT);
+$confirm = optional_param('confirm', 0, PARAM_BOOL);
 
 require_login();
 
@@ -77,6 +80,8 @@ $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
 $cantogglecheckin = has_capability('mod/confcheckin:scancheckin', $context);
+// Reissuing a pass (a lost or photographed badge) is for the people who manage the tickets.
+$canreissue = has_capability('mod/confcheckin:managetickettypes', $context);
 
 // Group mode (security audit 2026-10-28, F7): in separate groups, a viewer without
 // moodle/site:accessallgroups sees (and can toggle) only the members of their own
@@ -101,6 +106,29 @@ if ($toggleticketid) {
 
     checkin_service::set_checkin((int) $ticket->id, $targetstate, (int) $USER->id);
     redirect($pageurl);
+}
+
+if ($reissueuserid) {
+    require_capability('mod/confcheckin:managetickettypes', $context);
+    // Bound to this instance: the pass of this user in THIS activity, and in the viewer's groups.
+    $pass = $DB->get_record('confcheckin_pass', ['confcheckin' => $confcheckin->id, 'userid' => $reissueuserid]);
+    if (!$pass || !instance_helper::can_access_holder($cm, $context, (int) $pass->userid, (int) $USER->id)) {
+        throw new \moodle_exception('error:invalidticket', 'confcheckin');
+    }
+    $holder = core_user::get_user((int) $pass->userid, '*', MUST_EXIST);
+    if (!$confirm) {
+        echo $OUTPUT->header();
+        echo $OUTPUT->confirm(
+            get_string('reissuepassconfirm', 'confcheckin', s(fullname($holder))),
+            new moodle_url($pageurl, ['reissuepass' => $pass->userid, 'confirm' => 1, 'sesskey' => sesskey()]),
+            $pageurl
+        );
+        echo $OUTPUT->footer();
+        exit;
+    }
+    require_sesskey();
+    pass_service::reissue((int) $confcheckin->id, (int) $pass->userid);
+    redirect($pageurl, get_string('passreissued', 'confcheckin', s(fullname($holder))), null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 // The activity name is already shown by core's page/activity header (see view.php).
@@ -144,7 +172,10 @@ if (!$enrolledusers) {
 
 // Sortable by every data column, server-side and kept as the user's preference
 // (owner, 2026-12-05): see classes/table/report_table.php.
-$table = new report_table($pageurl, (int) $course->id, $cantogglecheckin);
+$table = new report_table($pageurl, (int) $course->id, $cantogglecheckin || $canreissue);
+$passholders = $canreissue
+    ? array_flip($DB->get_fieldset_select('confcheckin_pass', 'userid', 'confcheckin = ?', [$confcheckin->id]))
+    : [];
 $table->setup();
 
 foreach ($enrolledusers as $user) {
@@ -171,6 +202,13 @@ foreach ($enrolledusers as $user) {
         ]);
         $toggleclass = 'btn btn-sm ' . ($primarycheckedin ? 'btn-outline-danger' : 'btn-outline-success');
         $togglehtml = html_writer::link($toggleurl, $togglelabel, ['class' => $toggleclass]);
+    }
+
+    if ($canreissue && isset($passholders[$user->id])) {
+        $reissueurl = new moodle_url($pageurl, ['reissuepass' => $user->id]);
+        $togglehtml .= ' ' . html_writer::link($reissueurl, get_string('reissuepass', 'confcheckin'), [
+            'class' => 'btn btn-sm btn-outline-secondary',
+        ]);
     }
 
     $table->add_user($user, $tickets, $togglehtml);

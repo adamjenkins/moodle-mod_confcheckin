@@ -249,5 +249,43 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121500, 'confcheckin');
     }
 
+    if ($oldversion < 2026121501) {
+        // One pass per person per activity (owner, 2026-12-15): the QR code on the badge.
+        $table = new xmldb_table('confcheckin_pass');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('confcheckin', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('token', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('confcheckin', XMLDB_KEY_FOREIGN, ['confcheckin'], 'confcheckin', ['id']);
+        $table->add_key('userid', XMLDB_KEY_FOREIGN, ['userid'], 'user', ['id']);
+        $table->add_index('token', XMLDB_INDEX_UNIQUE, ['token']);
+        $table->add_index('confcheckinuser', XMLDB_INDEX_UNIQUE, ['confcheckin', 'userid']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        // A pass for everyone who already holds a ticket; re-runnable (an existing pass is kept).
+        // Written out here, not through pass_service, so later changes to that class cannot change this step.
+        $now = time();
+        $holders = $DB->get_recordset_sql('SELECT DISTINCT confcheckin, userid FROM {confcheckin_ticket}');
+        foreach ($holders as $holder) {
+            if (!$DB->record_exists('confcheckin_pass', ['confcheckin' => $holder->confcheckin, 'userid' => $holder->userid])) {
+                $DB->insert_record('confcheckin_pass', (object) [
+                    'confcheckin'  => $holder->confcheckin,
+                    'userid'       => $holder->userid,
+                    'token'        => bin2hex(random_bytes(32)),
+                    'timecreated'  => $now,
+                    'timemodified' => $now,
+                ]);
+            }
+        }
+        $holders->close();
+
+        upgrade_mod_savepoint(true, 2026121501, 'confcheckin');
+    }
+
     return true;
 }

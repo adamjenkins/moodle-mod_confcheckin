@@ -134,6 +134,7 @@ function confcheckin_delete_instance($id) {
     }
 
     $DB->delete_records('confcheckin_ticket', ['confcheckin' => $id]);
+    $DB->delete_records('confcheckin_pass', ['confcheckin' => $id]);
     $DB->delete_records('confcheckin_promocode', ['confcheckin' => $id]);
     $DB->delete_records('confcheckin_tickettype', ['confcheckin' => $id]);
     $DB->delete_records('confcheckin_template', ['confcheckin' => $id]);
@@ -326,6 +327,7 @@ function confcheckin_reset_userdata($data) {
             }
 
             $DB->delete_records_select('confcheckin_ticket', "confcheckin $insql", $params);
+            $DB->delete_records_select('confcheckin_pass', "confcheckin $insql", $params);
             $DB->set_field_select('confcheckin_tickettype', 'soldcount', 0, "confcheckin $insql", $params);
             $DB->set_field_select('confcheckin_promocode', 'timesused', 0, "confcheckin $insql", $params);
         }

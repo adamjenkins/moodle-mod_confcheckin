@@ -85,7 +85,7 @@ final class record_checkin_test extends advanced_testcase {
 
         $result = \core_external\external_api::clean_returnvalue(
             record_checkin::execute_returns(),
-            record_checkin::execute($cmid, $ticket->qrtoken)
+            record_checkin::execute($cmid, $this->pass($ticket))
         );
 
         $this->assertSame((int) $ticket->id, $result['ticketid']);
@@ -104,7 +104,7 @@ final class record_checkin_test extends advanced_testcase {
         $this->setUser($student);
 
         $this->expectException(\required_capability_exception::class);
-        record_checkin::execute($cmid, $ticket->qrtoken);
+        record_checkin::execute($cmid, $this->pass($ticket));
     }
 
     /**
@@ -122,15 +122,25 @@ final class record_checkin_test extends advanced_testcase {
         $this->assertFalse(has_capability('moodle/site:accessallgroups', $context, $teacher));
         $this->setUser($teacher);
 
-        $result = record_checkin::execute((int) $cm->id, $ticketa->qrtoken);
+        $result = record_checkin::execute((int) $cm->id, $this->pass($ticketa));
         $this->assertSame((int) $ticketa->id, $result['ticketid']);
 
         try {
-            record_checkin::execute((int) $cm->id, $ticketb->qrtoken);
+            record_checkin::execute((int) $cm->id, $this->pass($ticketb));
             $this->fail('A scanner checked in a holder from another group.');
         } catch (\moodle_exception $e) {
             $this->assertSame('error:invalidqrtoken', $e->errorcode);
         }
         $this->assertFalse($DB->record_exists('confcheckin_checkin', ['ticketid' => $ticketb->id]));
+    }
+
+    /**
+     * The pass token (the badge's QR code) of a ticket's holder in the ticket's activity.
+     *
+     * @param \stdClass $ticket A confcheckin_ticket record
+     * @return string
+     */
+    private function pass(\stdClass $ticket): string {
+        return \mod_confcheckin\local\pass_service::get_token((int) $ticket->confcheckin, (int) $ticket->userid);
     }
 }

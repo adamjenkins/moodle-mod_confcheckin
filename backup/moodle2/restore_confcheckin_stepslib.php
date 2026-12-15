@@ -386,6 +386,11 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $this->add_related_files('mod_confcheckin', 'marker', 'confcheckin_tickettype');
 
         $this->remap_template_ticket_symbols();
+
+        // Passes are never in a backup: every restored ticket holder gets one with a fresh
+        // token, so badges printed for the original activity do not scan in this copy
+        // (owner, 2026-12-15).
+        \mod_confcheckin\local\pass_service::ensure_for_ticket_holders((int) $this->task->get_activityid());
     }
 
     /**

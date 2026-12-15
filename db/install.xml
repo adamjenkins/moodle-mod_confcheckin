@@ -88,6 +88,25 @@
         <INDEX NAME="ticketid" UNIQUE="true" FIELDS="ticketid" COMMENT="One check-in per ticket; the schema itself makes a second check-in row for the same ticket impossible. Re-scanning an already-checked-in ticket is a later phase's business logic to reject gracefully client-side, but the DB constraint is the authoritative guarantee"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="confcheckin_pass" COMMENT="One pass per person per check-in activity: the QR code on the badge. A scan looks up the person by it, then their tickets (owner, 2026-12-15: one QR code ... and that gets them in everywhere)">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="confcheckin" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin table"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to user table; the pass holder"/>
+        <FIELD NAME="token" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="bin2hex(random_bytes(32)): what the QR code holds. Made fresh on restore and by Reissue pass"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="When the token was last made (created or reissued)"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="confcheckin" TYPE="foreign" FIELDS="confcheckin" REFTABLE="confcheckin" REFFIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="token" UNIQUE="true" FIELDS="token" COMMENT="The scanner's lookup key"/>
+        <INDEX NAME="confcheckinuser" UNIQUE="true" FIELDS="confcheckin, userid" COMMENT="One pass per person per activity"/>
+      </INDEXES>
+    </TABLE>
     <TABLE NAME="confcheckin_template" COMMENT="Organiser-edited TinyMCE templates for badge/ticket/receipt/certificate PDFs">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>

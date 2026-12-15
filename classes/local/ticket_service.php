@@ -1099,6 +1099,8 @@ class ticket_service {
         ];
 
         $record->id = $DB->insert_record('confcheckin_ticket', $record);
+        // The person's pass, the QR code their badge prints, comes with their first ticket here.
+        pass_service::ensure($confcheckinid, $userid);
 
         if ($addtogroupid) {
             // Best-effort: a stale group id (deleted after the ticket type was

@@ -2,14 +2,28 @@
 
 ## [Unreleased]
 
-`$plugin->version` 2026120600 -> 2026121500 (schema change: three columns on
-`confcheckin_template`); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
+`$plugin->version` 2026120600 -> 2026121501 (schema changes: three columns on
+`confcheckin_template`, the new `confcheckin_pass` table); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
 2026-12-14: "the badges are going to be Japanese postcard style size. That means 100
 millimeters wide by 150 millimeters tall ... Affiliation on the badge would definitely be a
 plus ... Bold would probably be better ... Definitely need the ability to print all the badges
 at once").
 
 ### Added
+
+- One pass per person per check-in activity (`confcheckin_pass`; owner, 2026-12-15: "one QR
+  code ... associated with that user for that conference ... and that gets them in
+  everywhere"). `[[qrcode]]`, `[[qrcodesmall]]` and `[[qrtoken]]` print the holder's pass, the
+  same on every ticket they hold, and the scanner finds the person by it; a ticket's own token
+  is no longer printed or scanned. A pass is made with a person's first ticket; the upgrade
+  makes one for everyone who already holds a ticket. A pass of another activity is refused as
+  "not for this event". A restore gives every ticket holder a new pass, so badges printed for
+  the original activity do not scan in the copy (owner: "after copying a course, QR codes are
+  both made fresh, so the badges must be reprinted"). Deleting the activity, a course reset of
+  tickets and the privacy API delete passes; a privacy export says the pass exists and when it
+  was made, never its token.
+- "Reissue pass" on the check-in report (ticket type managers), for a lost badge or one whose
+  QR code was photographed: a new token at once, and the old badge scans as unknown.
 
 - Page size and margin per template: `confcheckin_template.pagesize` and `.pagemargin`, set on
   the templates page. Sizes (`pdf_generator::PAGE_SIZES`): hagaki 100 × 148 mm and postcard

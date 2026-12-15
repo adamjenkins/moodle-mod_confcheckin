@@ -73,6 +73,50 @@ final class upgrade_test extends advanced_testcase {
             // The 2026121500 step's bleed: none for every template saved before it (the PDFs stay as they were).
             $this->assertSame(0, (int) $row->bleed, "Run $run");
         }
-        $this->assertSame('2026121500', get_config('mod_confcheckin', 'version'));
+        // The last step's savepoint is the version in version.php.
+        $plugin = new \stdClass();
+        require($CFG->dirroot . '/mod/confcheckin/version.php');
+        $this->assertSame((string) $plugin->version, get_config('mod_confcheckin', 'version'));
+    }
+
+    /**
+     * The 2026121501 step makes one pass per ticket holder per activity, and a second run keeps
+     * the passes it made.
+     */
+    public function test_2026121501_makes_a_pass_per_ticket_holder(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/confcheckin/db/upgrade.php');
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+        $holders = [$this->getDataGenerator()->create_user(), $this->getDataGenerator()->create_user()];
+        // Two tickets for the first holder, one for the second, written as an older version did.
+        foreach ([$holders[0], $holders[0], $holders[1]] as $i => $holder) {
+            $DB->insert_record('confcheckin_ticket', (object) [
+                'confcheckin'  => $confcheckin->id,
+                'tickettypeid' => 1,
+                'userid'       => $holder->id,
+                'origin'       => 'free',
+                'qrtoken'      => str_repeat((string) $i, 64),
+                'timecreated'  => time(),
+                'timemodified' => time(),
+            ]);
+        }
+        $this->assertSame(0, $DB->count_records('confcheckin_pass'));
+
+        $tokens = [];
+        foreach ([1, 2] as $run) {
+            set_config('version', 2026121500, 'mod_confcheckin');
+            $this->assertTrue(xmldb_confcheckin_upgrade(2026121500));
+            $passes = $DB->get_records_menu('confcheckin_pass', ['confcheckin' => $confcheckin->id], '', 'userid, token');
+            $this->assertEqualsCanonicalizing([$holders[0]->id, $holders[1]->id], array_keys($passes), "Run $run");
+            foreach ($passes as $token) {
+                $this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $token);
+            }
+            $tokens[$run] = $passes;
+        }
+        $this->assertSame($tokens[1], $tokens[2]);
     }
 }

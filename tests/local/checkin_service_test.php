@@ -106,7 +106,7 @@ final class checkin_service_test extends advanced_testcase {
         $ticket = $this->create_ticket($confcheckinid, $tickettypeid, (int) $attendee->id);
         $staff = $this->getDataGenerator()->create_user();
 
-        $result = checkin_service::record_checkin($confcheckinid, $ticket->qrtoken, (int) $staff->id);
+        $result = checkin_service::record_checkin($confcheckinid, $this->pass($ticket), (int) $staff->id);
 
         $this->assertSame((int) $ticket->id, $result['ticketid']);
         $this->assertSame('Ada Lovelace', $result['fullname']);
@@ -133,10 +133,10 @@ final class checkin_service_test extends advanced_testcase {
         $ticket = $this->create_ticket($confcheckinid, $tickettypeid, (int) $attendee->id);
         $staff = $this->getDataGenerator()->create_user();
 
-        $first = checkin_service::record_checkin($confcheckinid, $ticket->qrtoken, (int) $staff->id);
+        $first = checkin_service::record_checkin($confcheckinid, $this->pass($ticket), (int) $staff->id);
         $this->assertFalse($first['alreadycheckedin']);
 
-        $second = checkin_service::record_checkin($confcheckinid, $ticket->qrtoken, (int) $staff->id);
+        $second = checkin_service::record_checkin($confcheckinid, $this->pass($ticket), (int) $staff->id);
         $this->assertTrue($second['alreadycheckedin']);
 
         $this->assertEquals(1, $DB->count_records('confcheckin_checkin', ['ticketid' => $ticket->id]));
@@ -171,7 +171,7 @@ final class checkin_service_test extends advanced_testcase {
         $staff = $this->getDataGenerator()->create_user();
 
         $this->expectException(\moodle_exception::class);
-        checkin_service::record_checkin($ownconfcheckinid, $ticket->qrtoken, (int) $staff->id);
+        checkin_service::record_checkin($ownconfcheckinid, $this->pass($ticket), (int) $staff->id);
     }
 
     /**
@@ -189,7 +189,7 @@ final class checkin_service_test extends advanced_testcase {
 
         $this->assertFalse(checkin_service::has_checked_in((int) $ticket->id));
 
-        checkin_service::record_checkin($confcheckinid, $ticket->qrtoken, (int) $staff->id);
+        checkin_service::record_checkin($confcheckinid, $this->pass($ticket), (int) $staff->id);
 
         $this->assertTrue(checkin_service::has_checked_in((int) $ticket->id));
     }
@@ -247,7 +247,7 @@ final class checkin_service_test extends advanced_testcase {
         $ticket2 = $this->create_ticket($confcheckinid, $tickettypeid, (int) $attendee->id);
         $this->create_ticket($otherinstanceid, $othertypeid, (int) $attendee->id);
 
-        checkin_service::record_checkin($confcheckinid, $ticket1->qrtoken, (int) $staff->id);
+        checkin_service::record_checkin($confcheckinid, $this->pass($ticket1), (int) $staff->id);
 
         $byuser = checkin_service::get_tickets_by_user($confcheckinid);
 
@@ -262,5 +262,15 @@ final class checkin_service_test extends advanced_testcase {
         }
         $this->assertNotNull($byid[(int) $ticket1->id]->checkedintime);
         $this->assertNull($byid[(int) $ticket2->id]->checkedintime);
+    }
+
+    /**
+     * The pass token (the badge's QR code) of a ticket's holder in the ticket's activity.
+     *
+     * @param \stdClass $ticket A confcheckin_ticket record
+     * @return string
+     */
+    private function pass(\stdClass $ticket): string {
+        return \mod_confcheckin\local\pass_service::get_token((int) $ticket->confcheckin, (int) $ticket->userid);
     }
 }

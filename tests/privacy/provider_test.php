@@ -78,7 +78,8 @@ final class provider_test extends advanced_testcase {
         ];
         $ticket->id = $DB->insert_record('confcheckin_ticket', $ticket);
 
-        checkin_service::record_checkin((int) $confcheckin->id, $ticket->qrtoken, (int) $staff->id);
+        $token = \mod_confcheckin\local\pass_service::get_token((int) $confcheckin->id, (int) $attendee->id);
+        checkin_service::record_checkin((int) $confcheckin->id, $token, (int) $staff->id);
 
         return [$context, $confcheckin, $attendee, $staff];
     }
@@ -106,6 +107,7 @@ final class provider_test extends advanced_testcase {
      * list, not the ticket itself (they don't hold one).
      */
     public function test_export_user_data_distinguishes_attendee_and_scanner(): void {
+        global $DB;
         $this->resetAfterTest();
 
         [$context, , $attendee, $staff] = $this->create_checked_in_fixture();
@@ -116,6 +118,12 @@ final class provider_test extends advanced_testcase {
         $attendeedata = writer::with_context($context)->get_data([$ticketkey]);
         $this->assertNotEmpty($attendeedata->tickets);
         $this->assertNotNull($attendeedata->tickets[0]->checkedin);
+        // The pass is exported as existing, with its dates, never with its token (it admits its bearer).
+        $passdata = writer::with_context($context)->get_data([get_string('privacy:metadata:confcheckin_pass', 'confcheckin')]);
+        $this->assertNotEmpty($passdata->timecreated);
+        $this->assertObjectNotHasProperty('token', $passdata);
+        $token = $DB->get_field('confcheckin_pass', 'token', ['userid' => $attendee->id]);
+        $this->assertStringNotContainsString($token, json_encode(writer::with_context($context)->get_all_data()));
 
         writer::reset();
 
@@ -181,6 +189,7 @@ final class provider_test extends advanced_testcase {
 
         $this->assertFalse($DB->record_exists('confcheckin_ticket', ['id' => $ticketid]));
         $this->assertFalse($DB->record_exists('confcheckin_checkin', ['ticketid' => $ticketid]));
+        $this->assertFalse($DB->record_exists('confcheckin_pass', ['userid' => $attendee->id]));
     }
 
     /**
@@ -220,6 +229,33 @@ final class provider_test extends advanced_testcase {
 
         $this->assertSame(0, $DB->count_records('confcheckin_ticket', ['confcheckin' => $confcheckin->id]));
         $this->assertSame(0, $DB->count_records('confcheckin_checkin'));
+        $this->assertSame(0, $DB->count_records('confcheckin_pass'));
+    }
+
+    /**
+     * A pass holder is a user in the context, and delete_data_for_users() removes their pass.
+     */
+    public function test_pass_holders_are_listed_and_deleted(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        [$context, $confcheckin, $attendee] = $this->create_checked_in_fixture();
+        // A pass with no ticket left (the ticket revoked) still counts.
+        $DB->delete_records('confcheckin_checkin');
+        $DB->delete_records('confcheckin_ticket', ['userid' => $attendee->id]);
+        $this->assertTrue($DB->record_exists('confcheckin_pass', ['userid' => $attendee->id]));
+
+        $this->assertContains((int) $context->id, provider::get_contexts_for_userid((int) $attendee->id)->get_contextids());
+        $userlist = new \core_privacy\local\request\userlist($context, 'mod_confcheckin');
+        provider::get_users_in_context($userlist);
+        $this->assertContains((int) $attendee->id, $userlist->get_userids());
+
+        provider::delete_data_for_users(new \core_privacy\local\request\approved_userlist(
+            $context,
+            'mod_confcheckin',
+            [(int) $attendee->id]
+        ));
+        $this->assertFalse($DB->record_exists('confcheckin_pass', ['confcheckin' => $confcheckin->id]));
     }
 
     /**
