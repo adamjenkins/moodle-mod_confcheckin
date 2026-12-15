@@ -150,7 +150,12 @@ foreach ($checkpoints as $checkpoint) {
         'admits'     => $admits,
         'mode'       => get_string('checkpointmode:' . $checkpoint->mode, 'confcheckin'),
         'attendance' => $checkpoint->countsforattendance ? $yes : $no,
-        'admitted'   => $count,
+        'admitted'   => has_capability('mod/confcheckin:viewreport', $context)
+            ? html_writer::link(
+                new moodle_url('/mod/confcheckin/checkpointreport.php', ['id' => $cm->id, 'checkpoint' => $checkpoint->id]),
+                $count
+            )
+            : $count,
         'actions'    => $actions,
     ]);
 }

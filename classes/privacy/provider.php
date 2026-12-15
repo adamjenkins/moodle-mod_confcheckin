@@ -294,6 +294,12 @@ class provider implements
             'mytickets'       => get_string('mytickets', 'confcheckin'),
             'index'           => get_string('modulenameplural', 'confcheckin'),
             'checkpoints'     => get_string('managecheckpoints', 'confcheckin'),
+            'checkpointadmitted'   => get_string('checkpointreport', 'confcheckin') . ': '
+                . get_string('report:tab:admitted', 'confcheckin'),
+            'checkpointnotyet'     => get_string('checkpointreport', 'confcheckin') . ': '
+                . get_string('report:tab:notyet', 'confcheckin'),
+            'checkpointturnedaway' => get_string('checkpointreport', 'confcheckin') . ': '
+                . get_string('report:tab:turnedaway', 'confcheckin'),
         ];
         foreach (array_table::preference_names() as $key => $name) {
             $value = get_user_preferences($name, null, $userid);

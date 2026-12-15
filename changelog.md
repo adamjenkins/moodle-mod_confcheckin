@@ -50,6 +50,12 @@ at once").
   scrolling, with its space kept while empty; the separate scan log under it, which repeated
   each result, is gone (the panel is read out to screen readers); bilingual names break at
   " / " ("Individual participant /" then "一般参加"); the help text speaks of the badge's QR code.
+- Checkpoint report (owner, 2026-12-15: "We want to find out who actually showed up for the
+  party"), for viewers of the check-in report, linked from the activity page and from each
+  checkpoint's count: three sortable tabs for one checkpoint (came in, with the ticket type, a
+  door ticket and its note, or as a walk-in, the time and who scanned; not yet, today at a daily
+  checkpoint; turned away, with the reason and whether they came in later) and a download of the
+  tab shown in any data format. The group rule applies.
 - Every scan is logged (`confcheckin_scan`), the refused ones too: where, who, by whom, when
   and the outcome. Backups carry checkpoints, and the scans with user data; a backup from
   before checkpoints restores with the default checkpoint and its check-ins as admissions.

@@ -137,6 +137,10 @@ if (has_capability('mod/confcheckin:viewreport', $context)) {
         new moodle_url('/mod/confcheckin/report.php', ['id' => $cm->id]),
         get_string('checkinreport', 'confcheckin')
     );
+    $links[] = html_writer::link(
+        new moodle_url('/mod/confcheckin/checkpointreport.php', ['id' => $cm->id]),
+        get_string('checkpointreport', 'confcheckin')
+    );
 }
 
 if ($links) {
