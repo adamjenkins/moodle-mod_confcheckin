@@ -500,6 +500,8 @@ class ticket_service {
         $transaction = $DB->start_delegated_transaction();
         try {
             $DB->delete_records('confcheckin_checkin', ['ticketid' => $ticketid]);
+            // The admissions this ticket gave go with it, as its check-in always did.
+            $DB->delete_records('confcheckin_scan', ['ticketid' => $ticketid, 'confcheckin' => $ticket->confcheckin]);
             $DB->delete_records('confcheckin_ticket', ['id' => $ticketid]);
 
             // Locked the same way as every issuance path in this class: two concurrent
@@ -697,7 +699,7 @@ class ticket_service {
     /**
      * The tickets one bulk download (badges.php) puts in its ZIP: one badge ticket per
      * holder for badges, purchased tickets only for receipts (a free or promo ticket has
-     * nothing to receipt), checked-in tickets only for certificates, every ticket for
+     * nothing to receipt), one ticket per person who attended for certificates, every ticket for
      * tickets; in separate groups, only holders the viewer can reach.
      *
      * @param \stdClass $confcheckin The confcheckin record
@@ -719,23 +721,20 @@ class ticket_service {
             // No receipt for free/promo tickets -- Phase 4.3 decision, see badge.php.
             $tickets = array_filter($tickets, static fn (\stdClass $ticket): bool => $ticket->origin === 'purchase');
         } else if ($type === 'certificate') {
-            // One query for the whole set, not one has_checked_in() query per ticket
-            // (FABLE.md review, 2026-07-09) -- this bulk ZIP export loops every ticket
-            // of the instance.
-            $checkedinticketids = [];
-            if ($tickets) {
-                [$insql, $inparams] = $DB->get_in_or_equal(array_keys($tickets));
-                $checkedinticketids = $DB->get_records_select_menu(
-                    'confcheckin_checkin',
-                    "ticketid $insql",
-                    $inparams,
-                    '',
-                    'ticketid, id'
-                );
+            // One certificate per person who attended in person (checkpoints, 2026-12-15), on
+            // their first ticket; one query for the whole set (FABLE.md review, 2026-07-09).
+            $attended = scan_service::attendance_times((int) $confcheckin->id);
+            $first = [];
+            foreach ($tickets as $ticket) {
+                $userid = (int) $ticket->userid;
+                if (isset($attended[$userid]) && (!isset($first[$userid]) || (int) $ticket->id < $first[$userid])) {
+                    $first[$userid] = (int) $ticket->id;
+                }
             }
+            $keep = array_flip($first);
             $tickets = array_filter(
                 $tickets,
-                static fn (\stdClass $ticket): bool => isset($checkedinticketids[(int) $ticket->id])
+                static fn (\stdClass $ticket): bool => isset($keep[(int) $ticket->id])
             );
         }
 

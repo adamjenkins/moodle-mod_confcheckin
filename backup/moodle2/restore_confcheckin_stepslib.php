@@ -58,13 +58,20 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $paths[] = new restore_path_element('confcheckin_tickettype', '/activity/confcheckin/tickettypes/tickettype');
         $paths[] = new restore_path_element('confcheckin_promocode', '/activity/confcheckin/promocodes/promocode');
         $paths[] = new restore_path_element('confcheckin_template', '/activity/confcheckin/templates/template');
+        $paths[] = new restore_path_element('confcheckin_checkpoint', '/activity/confcheckin/checkpoints/checkpoint');
+        $paths[] = new restore_path_element(
+            'confcheckin_checkpoint_type',
+            '/activity/confcheckin/checkpoints/checkpoint/checkpointtypes/checkpointtype'
+        );
 
         if ($userinfo) {
             $paths[] = new restore_path_element('confcheckin_ticket', '/activity/confcheckin/tickets/ticket');
+            // Backups made before checkpoints (2026-12-15) carry per-ticket check-ins instead.
             $paths[] = new restore_path_element(
                 'confcheckin_checkin',
                 '/activity/confcheckin/tickets/ticket/checkins/checkin'
             );
+            $paths[] = new restore_path_element('confcheckin_scan', '/activity/confcheckin/checkpoints/checkpoint/scans/scan');
         }
 
         return $this->prepare_activity_structure($paths);
@@ -302,20 +309,80 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $this->set_mapping('confcheckin_ticket', $oldid, $newitemid);
     }
 
+    /** @var stdClass[] Check-ins of a backup made before checkpoints, made scans in after_execute(). */
+    protected $legacycheckins = [];
+
     /**
-     * Restores a check-in event for a ticket.
+     * Keeps a check-in of a backup made before checkpoints (2026-12-15): after_execute() makes
+     * it an admission at the restored activity's attendance checkpoint, as the upgrade did.
      *
      * @param array|stdClass $data The parsed checkin element
      * @return void
      */
     protected function process_confcheckin_checkin($data) {
+        $data = (object) $data;
+        $this->legacycheckins[] = (object) [
+            'ticketid'    => (int) $this->get_new_parentid('confcheckin_ticket'),
+            'scannedby'   => (int) $this->get_mappingid('user', $data->scannedby),
+            'timecreated' => (int) $data->timecreated,
+        ];
+    }
+
+    /**
+     * Restores a checkpoint.
+     *
+     * @param array|stdClass $data The parsed checkpoint element
+     * @return void
+     */
+    protected function process_confcheckin_checkpoint($data) {
         global $DB;
 
         $data = (object) $data;
-        $data->ticketid = $this->get_new_parentid('confcheckin_ticket');
-        $data->scannedby = $this->get_mappingid('user', $data->scannedby);
+        $oldid = $data->id;
+        $data->confcheckin = $this->get_new_parentid('confcheckin');
+        $data->mode = in_array($data->mode ?? '', \mod_confcheckin\local\checkpoint_service::MODES, true) ? $data->mode : 'once';
+        $data->alltypes = empty($data->alltypes) ? 0 : 1;
+        $data->countsforattendance = empty($data->countsforattendance) ? 0 : 1;
+        $newitemid = $DB->insert_record('confcheckin_checkpoint', $data);
+        $this->set_mapping('confcheckin_checkpoint', $oldid, $newitemid);
+    }
 
-        $DB->insert_record('confcheckin_checkin', $data);
+    /**
+     * Restores a ticket type a checkpoint admits; one whose type is not in the backup is dropped.
+     *
+     * @param array|stdClass $data The parsed checkpointtype element
+     * @return void
+     */
+    protected function process_confcheckin_checkpoint_type($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $tickettypeid = $this->get_mappingid('confcheckin_tickettype', $data->tickettypeid);
+        if (!$tickettypeid) {
+            return;
+        }
+        $DB->insert_record('confcheckin_checkpoint_type', (object) [
+            'checkpointid' => $this->get_new_parentid('confcheckin_checkpoint'),
+            'tickettypeid' => $tickettypeid,
+        ]);
+    }
+
+    /**
+     * Restores a scan. A person, scanner or ticket not in the restore becomes 0.
+     *
+     * @param array|stdClass $data The parsed scan element
+     * @return void
+     */
+    protected function process_confcheckin_scan($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $data->confcheckin = $this->get_new_parentid('confcheckin');
+        $data->checkpointid = $this->get_new_parentid('confcheckin_checkpoint');
+        $data->userid = empty($data->userid) ? 0 : (int) $this->get_mappingid('user', $data->userid);
+        $data->scannedby = empty($data->scannedby) ? 0 : (int) $this->get_mappingid('user', $data->scannedby);
+        $data->ticketid = empty($data->ticketid) ? 0 : (int) $this->get_mappingid('confcheckin_ticket', $data->ticketid);
+        $DB->insert_record('confcheckin_scan', $data);
     }
 
     /**
@@ -391,6 +458,39 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         // token, so badges printed for the original activity do not scan in this copy
         // (owner, 2026-12-15).
         \mod_confcheckin\local\pass_service::ensure_for_ticket_holders((int) $this->task->get_activityid());
+
+        $this->restore_legacy_checkins();
+    }
+
+    /**
+     * A backup made before checkpoints has none: give the activity its default checkpoint and
+     * make its check-ins admissions there, as the 2026121502 upgrade did.
+     *
+     * @return void
+     */
+    protected function restore_legacy_checkins(): void {
+        global $DB;
+
+        $confcheckinid = (int) $this->task->get_activityid();
+        if ($DB->record_exists('confcheckin_checkpoint', ['confcheckin' => $confcheckinid])) {
+            return;
+        }
+        $checkpoint = \mod_confcheckin\local\checkpoint_service::create_default($confcheckinid);
+        foreach ($this->legacycheckins as $checkin) {
+            $userid = (int) $DB->get_field('confcheckin_ticket', 'userid', ['id' => $checkin->ticketid]);
+            if (!$userid) {
+                continue;
+            }
+            \mod_confcheckin\local\scan_service::record(
+                $confcheckinid,
+                $checkpoint,
+                $userid,
+                $checkin->ticketid,
+                $checkin->scannedby,
+                'admitted',
+                $checkin->timecreated
+            );
+        }
     }
 
     /**

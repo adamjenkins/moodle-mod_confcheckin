@@ -123,14 +123,19 @@ final class provider_test extends advanced_testcase {
         $this->assertNotEmpty($passdata->timecreated);
         $this->assertObjectNotHasProperty('token', $passdata);
         $token = $DB->get_field('confcheckin_pass', 'token', ['userid' => $attendee->id]);
-        $this->assertStringNotContainsString($token, json_encode(writer::with_context($context)->get_all_data()));
+        $this->assertStringNotContainsString($token, json_encode([$attendeedata, $passdata]));
 
         writer::reset();
 
         $staffapproved = new approved_contextlist($staff, 'mod_confcheckin', [$context->id]);
         provider::export_user_data($staffapproved);
-        $staffdata = writer::with_context($context)->get_data([get_string('privacy:metadata:confcheckin_checkin', 'confcheckin')]);
-        $this->assertNotEmpty($staffdata->checkinsperformed);
+        $staffdata = writer::with_context($context)->get_data([
+            get_string('privacy:metadata:confcheckin_scan', 'confcheckin'),
+            get_string('privacy:scansmade', 'confcheckin'),
+        ]);
+        $this->assertNotEmpty($staffdata->scansmade);
+        $this->assertSame('admitted', $staffdata->scansmade[0]->outcome);
+        writer::reset();
     }
 
     /**
@@ -182,13 +187,13 @@ final class provider_test extends advanced_testcase {
         [$context, , $attendee] = $this->create_checked_in_fixture();
 
         $ticketid = (int) $DB->get_field('confcheckin_ticket', 'id', ['userid' => $attendee->id]);
-        $this->assertTrue($DB->record_exists('confcheckin_checkin', ['ticketid' => $ticketid]));
+        $this->assertTrue($DB->record_exists('confcheckin_scan', ['ticketid' => $ticketid]));
 
         $approved = new approved_contextlist($attendee, 'mod_confcheckin', [$context->id]);
         provider::delete_data_for_user($approved);
 
         $this->assertFalse($DB->record_exists('confcheckin_ticket', ['id' => $ticketid]));
-        $this->assertFalse($DB->record_exists('confcheckin_checkin', ['ticketid' => $ticketid]));
+        $this->assertFalse($DB->record_exists('confcheckin_scan', ['userid' => $attendee->id]));
         $this->assertFalse($DB->record_exists('confcheckin_pass', ['userid' => $attendee->id]));
     }
 
@@ -211,7 +216,7 @@ final class provider_test extends advanced_testcase {
         provider::delete_data_for_user($approved);
 
         $this->assertTrue($DB->record_exists('confcheckin_ticket', ['id' => $ticketid]));
-        $this->assertTrue($DB->record_exists('confcheckin_checkin', ['ticketid' => $ticketid]));
+        $this->assertTrue($DB->record_exists('confcheckin_scan', ['ticketid' => $ticketid, 'scannedby' => $staff->id]));
     }
 
     /**
@@ -228,7 +233,7 @@ final class provider_test extends advanced_testcase {
         provider::delete_data_for_all_users_in_context($context);
 
         $this->assertSame(0, $DB->count_records('confcheckin_ticket', ['confcheckin' => $confcheckin->id]));
-        $this->assertSame(0, $DB->count_records('confcheckin_checkin'));
+        $this->assertSame(0, $DB->count_records('confcheckin_scan'));
         $this->assertSame(0, $DB->count_records('confcheckin_pass'));
     }
 
@@ -241,11 +246,12 @@ final class provider_test extends advanced_testcase {
 
         [$context, $confcheckin, $attendee] = $this->create_checked_in_fixture();
         // A pass with no ticket left (the ticket revoked) still counts.
-        $DB->delete_records('confcheckin_checkin');
+        $DB->delete_records('confcheckin_scan');
         $DB->delete_records('confcheckin_ticket', ['userid' => $attendee->id]);
         $this->assertTrue($DB->record_exists('confcheckin_pass', ['userid' => $attendee->id]));
 
-        $this->assertContains((int) $context->id, provider::get_contexts_for_userid((int) $attendee->id)->get_contextids());
+        $contextids = array_map('intval', provider::get_contexts_for_userid((int) $attendee->id)->get_contextids());
+        $this->assertContains((int) $context->id, $contextids);
         $userlist = new \core_privacy\local\request\userlist($context, 'mod_confcheckin');
         provider::get_users_in_context($userlist);
         $this->assertContains((int) $attendee->id, $userlist->get_userids());

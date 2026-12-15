@@ -107,6 +107,61 @@
         <INDEX NAME="confcheckinuser" UNIQUE="true" FIELDS="confcheckin, userid" COMMENT="One pass per person per activity"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="confcheckin_checkpoint" COMMENT="An organiser-defined scan point (Conference entry, Reception): which ticket types admit there, and how often">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="confcheckin" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin table"/>
+        <FIELD NAME="name" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Shown to the scanner and on the reports"/>
+        <FIELD NAME="sortorder" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
+        <FIELD NAME="mode" TYPE="char" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="once" COMMENT="once: a person is admitted once; daily: once per day (the site's time zone)"/>
+        <FIELD NAME="alltypes" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1: any ticket of the activity admits, including types added later; 0: only the types in confcheckin_checkpoint_type"/>
+        <FIELD NAME="countsforattendance" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1: being admitted here proves attendance in person, which earns the certificate"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="confcheckin" TYPE="foreign" FIELDS="confcheckin" REFTABLE="confcheckin" REFFIELDS="id"/>
+      </KEYS>
+    </TABLE>
+    <TABLE NAME="confcheckin_checkpoint_type" COMMENT="The ticket types that admit at a checkpoint (when its alltypes is 0)">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="checkpointid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin_checkpoint table"/>
+        <FIELD NAME="tickettypeid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin_tickettype table"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="checkpointid" TYPE="foreign" FIELDS="checkpointid" REFTABLE="confcheckin_checkpoint" REFFIELDS="id"/>
+        <KEY NAME="tickettypeid" TYPE="foreign" FIELDS="tickettypeid" REFTABLE="confcheckin_tickettype" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="checkpointtype" UNIQUE="true" FIELDS="checkpointid, tickettypeid"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="confcheckin_scan" COMMENT="Every scan at a checkpoint, refused ones too: who, where, when, by whom, with what outcome. Replaces confcheckin_checkin as the record of check-ins">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="confcheckin" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin table"/>
+        <FIELD NAME="checkpointid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin_checkpoint table"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="The pass holder; 0 when the code scanned was not a pass of this activity"/>
+        <FIELD NAME="ticketid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="The ticket that admitted; 0 when none did"/>
+        <FIELD NAME="scannedby" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to user table; whoever scanned, or recorded it on the report"/>
+        <FIELD NAME="outcome" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" DEFAULT="admitted" COMMENT="admitted, repeat (already admitted here), noticket, walkin (let in without a ticket), unknown (not a pass of this activity or outside the scanner's groups), wrongevent"/>
+        <FIELD NAME="day" TYPE="int" LENGTH="8" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="YYYYMMDD in the site's time zone, for daily checkpoints"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="confcheckin" TYPE="foreign" FIELDS="confcheckin" REFTABLE="confcheckin" REFFIELDS="id"/>
+        <KEY NAME="checkpointid" TYPE="foreign" FIELDS="checkpointid" REFTABLE="confcheckin_checkpoint" REFFIELDS="id"/>
+        <KEY NAME="scannedby" TYPE="foreign" FIELDS="scannedby" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="checkpointuserday" UNIQUE="false" FIELDS="checkpointid, userid, day"/>
+        <INDEX NAME="confcheckinuser" UNIQUE="false" FIELDS="confcheckin, userid"/>
+      </INDEXES>
+    </TABLE>
     <TABLE NAME="confcheckin_template" COMMENT="Organiser-edited TinyMCE templates for badge/ticket/receipt/certificate PDFs">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>

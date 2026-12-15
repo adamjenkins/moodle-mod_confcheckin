@@ -37,9 +37,11 @@
 require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
+use mod_confcheckin\local\checkpoint_service;
 use mod_confcheckin\local\instance_helper;
 
 $id = required_param('id', PARAM_INT);
+$checkpointid = optional_param('checkpoint', 0, PARAM_INT);
 
 require_login();
 
@@ -51,16 +53,57 @@ $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('scanchec
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
+// Where the scanner stands (2026-12-15): chosen once per device, kept in the page address so a
+// bookmark or a reload stays at the same door. With one checkpoint there is nothing to choose.
+$checkpoints = checkpoint_service::get_checkpoints((int) $confcheckin->id);
+if ($checkpointid) {
+    $checkpoint = checkpoint_service::get_in_instance((int) $confcheckin->id, $checkpointid);
+} else if (count($checkpoints) === 1) {
+    $checkpoint = reset($checkpoints);
+} else {
+    echo $OUTPUT->header();
+    echo $OUTPUT->heading(get_string('scancheckin', 'confcheckin'), $PAGE->activityheader->get_heading_level());
+    if (!$checkpoints) {
+        echo $OUTPUT->notification(get_string('nocheckpoints', 'confcheckin'), \core\output\notification::NOTIFY_WARNING);
+    } else {
+        echo html_writer::tag('p', get_string('choosecheckpoint', 'confcheckin'));
+        echo html_writer::start_div('mod_confcheckin-checkpointchooser');
+        foreach ($checkpoints as $option) {
+            echo html_writer::link(
+                new moodle_url($pageurl, ['checkpoint' => $option->id]),
+                format_string($option->name, true, ['context' => $context]),
+                ['class' => 'btn btn-primary btn-lg']
+            );
+        }
+        echo html_writer::end_div();
+    }
+    echo $OUTPUT->footer();
+    exit;
+}
+$PAGE->set_url(new moodle_url($pageurl, ['checkpoint' => $checkpoint->id]));
+
 // Plain script tag, not an AMD module: jsQR is a vendored third-party global,
 // not something written for/shimmed into Moodle's RequireJS -- see
 // thirdparty/jsQR/readme_moodle.txt for why its UMD wrapper needed a small,
 // documented local change to make this work.
 $PAGE->requires->js(new moodle_url('/mod/confcheckin/thirdparty/jsQR/jsQR.js'), true);
-$PAGE->requires->js_call_amd('mod_confcheckin/scanner', 'init', [$cm->id]);
+$PAGE->requires->js_call_amd('mod_confcheckin/scanner', 'init', [$cm->id, (int) $checkpoint->id]);
 
 // The activity name is already shown by core's page/activity header (see view.php).
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('scancheckin', 'confcheckin'), $PAGE->activityheader->get_heading_level());
+
+echo html_writer::start_div('mod_confcheckin-scanner-checkpoint');
+echo html_writer::span(get_string('scanningat', 'confcheckin'), 'mod_confcheckin-scanner-checkpointlabel');
+echo html_writer::span(format_string($checkpoint->name, true, ['context' => $context]), 'mod_confcheckin-scanner-checkpointname');
+if (count($checkpoints) > 1) {
+    echo html_writer::link(
+        $pageurl,
+        get_string('changecheckpoint', 'confcheckin'),
+        ['class' => 'btn btn-outline-secondary btn-sm']
+    );
+}
+echo html_writer::end_div();
 
 echo html_writer::tag('p', get_string('scancheckin_help', 'confcheckin'));
 
@@ -122,6 +165,8 @@ echo html_writer::tag('i', '', [
 ]);
 echo html_writer::end_div();
 
+// The result: a big green, amber or red panel with a title, the person's name and a detail line,
+// filled by amd/src/scanner.js.
 echo html_writer::div('', 'mod_confcheckin-scanner-result', ['aria-live' => 'polite']);
 echo html_writer::start_tag('ul', ['class' => 'mod_confcheckin-scanner-log']);
 echo html_writer::end_tag('ul');

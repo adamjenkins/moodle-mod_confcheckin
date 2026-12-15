@@ -131,7 +131,7 @@ final class record_checkin_test extends advanced_testcase {
         } catch (\moodle_exception $e) {
             $this->assertSame('error:invalidqrtoken', $e->errorcode);
         }
-        $this->assertFalse($DB->record_exists('confcheckin_checkin', ['ticketid' => $ticketb->id]));
+        $this->assertFalse($DB->record_exists('confcheckin_scan', ['ticketid' => $ticketb->id]));
     }
 
     /**

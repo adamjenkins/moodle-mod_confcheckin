@@ -121,12 +121,12 @@ final class pass_service_test extends advanced_testcase {
         $result = checkin_service::record_checkin((int) $confcheckin->id, $token, (int) $staff->id);
         $this->assertFalse($result['alreadycheckedin']);
         $this->assertSame((int) $first->id, $result['ticketid']);
-        $this->assertTrue($DB->record_exists('confcheckin_checkin', ['ticketid' => $first->id]));
-        $this->assertFalse($DB->record_exists('confcheckin_checkin', ['ticketid' => $second->id]));
+        $this->assertTrue($DB->record_exists('confcheckin_scan', ['ticketid' => $first->id, 'outcome' => 'admitted']));
+        $this->assertFalse($DB->record_exists('confcheckin_scan', ['ticketid' => $second->id]));
 
         $again = checkin_service::record_checkin((int) $confcheckin->id, $token, (int) $staff->id);
         $this->assertTrue($again['alreadycheckedin']);
-        $this->assertSame(1, $DB->count_records('confcheckin_checkin'));
+        $this->assertSame(1, $DB->count_records('confcheckin_scan', ['outcome' => 'admitted']));
 
         try {
             checkin_service::record_checkin((int) $confcheckin->id, $second->qrtoken, (int) $staff->id);

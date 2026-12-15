@@ -53,6 +53,7 @@ class array_table extends flexible_table {
         'orphanedtickets' => 'mod_confcheckin-orphanedtickets',
         'mytickets'       => 'mod_confcheckin-mytickets',
         'index'           => 'mod_confcheckin-index',
+        'checkpoints'     => 'mod_confcheckin-checkpoints',
     ];
 
     /** @var array[] The rows, each ['cells' => column => html, 'sort' => column => value]. */
@@ -199,6 +200,7 @@ class array_table extends flexible_table {
             'orphanedtickets' => new orphanedtickets_table($url),
             'mytickets'       => new mytickets_table($url),
             'index'           => new index_table($url),
+            'checkpoints'     => new checkpoints_table($url),
         };
     }
 

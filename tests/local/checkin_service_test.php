@@ -113,7 +113,7 @@ final class checkin_service_test extends advanced_testcase {
         $this->assertSame('Test ticket', $result['tickettype']);
         $this->assertFalse($result['alreadycheckedin']);
 
-        $checkin = $DB->get_record('confcheckin_checkin', ['ticketid' => $ticket->id]);
+        $checkin = $DB->get_record('confcheckin_scan', ['ticketid' => $ticket->id, 'outcome' => 'admitted']);
         $this->assertNotFalse($checkin);
         $this->assertSame((int) $staff->id, (int) $checkin->scannedby);
     }
@@ -139,7 +139,7 @@ final class checkin_service_test extends advanced_testcase {
         $second = checkin_service::record_checkin($confcheckinid, $this->pass($ticket), (int) $staff->id);
         $this->assertTrue($second['alreadycheckedin']);
 
-        $this->assertEquals(1, $DB->count_records('confcheckin_checkin', ['ticketid' => $ticket->id]));
+        $this->assertEquals(1, $DB->count_records('confcheckin_scan', ['ticketid' => $ticket->id, 'outcome' => 'admitted']));
     }
 
     /**
@@ -213,19 +213,19 @@ final class checkin_service_test extends advanced_testcase {
 
         // Clearing while already clear: no-op.
         checkin_service::set_checkin((int) $ticket->id, false, (int) $staff->id);
-        $this->assertSame(0, $DB->count_records('confcheckin_checkin', ['ticketid' => $ticket->id]));
+        $this->assertSame(0, $DB->count_records('confcheckin_scan', ['ticketid' => $ticket->id, 'outcome' => 'admitted']));
 
         checkin_service::set_checkin((int) $ticket->id, true, (int) $staff->id);
         $this->assertTrue(checkin_service::has_checked_in((int) $ticket->id));
-        $this->assertSame(1, $DB->count_records('confcheckin_checkin', ['ticketid' => $ticket->id]));
+        $this->assertSame(1, $DB->count_records('confcheckin_scan', ['ticketid' => $ticket->id, 'outcome' => 'admitted']));
 
         // Setting while already set: still exactly one row.
         checkin_service::set_checkin((int) $ticket->id, true, (int) $staff->id);
-        $this->assertSame(1, $DB->count_records('confcheckin_checkin', ['ticketid' => $ticket->id]));
+        $this->assertSame(1, $DB->count_records('confcheckin_scan', ['ticketid' => $ticket->id, 'outcome' => 'admitted']));
 
         checkin_service::set_checkin((int) $ticket->id, false, (int) $staff->id);
         $this->assertFalse(checkin_service::has_checked_in((int) $ticket->id));
-        $this->assertSame(0, $DB->count_records('confcheckin_checkin', ['ticketid' => $ticket->id]));
+        $this->assertSame(0, $DB->count_records('confcheckin_scan', ['ticketid' => $ticket->id, 'outcome' => 'admitted']));
     }
 
     /**
@@ -260,8 +260,9 @@ final class checkin_service_test extends advanced_testcase {
             $byid[(int) $ticket->id] = $ticket;
             $this->assertSame('Test ticket', $ticket->tickettypename);
         }
+        // Attendance is per person since checkpoints (2026-12-15): both tickets carry it.
         $this->assertNotNull($byid[(int) $ticket1->id]->checkedintime);
-        $this->assertNull($byid[(int) $ticket2->id]->checkedintime);
+        $this->assertSame($byid[(int) $ticket1->id]->checkedintime, $byid[(int) $ticket2->id]->checkedintime);
     }
 
     /**

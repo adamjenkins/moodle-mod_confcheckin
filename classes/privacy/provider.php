@@ -258,6 +258,15 @@ class provider implements
             'timemodified' => 'privacy:metadata:confcheckin_pass:timemodified',
         ], 'privacy:metadata:confcheckin_pass');
 
+        $collection->add_database_table('confcheckin_scan', [
+            'userid'       => 'privacy:metadata:confcheckin_scan:userid',
+            'checkpointid' => 'privacy:metadata:confcheckin_scan:checkpointid',
+            'ticketid'     => 'privacy:metadata:confcheckin_scan:ticketid',
+            'scannedby'    => 'privacy:metadata:confcheckin_scan:scannedby',
+            'outcome'      => 'privacy:metadata:confcheckin_scan:outcome',
+            'timecreated'  => 'privacy:metadata:confcheckin_scan:timecreated',
+        ], 'privacy:metadata:confcheckin_scan');
+
         $collection->add_subsystem_link('core_payment', [], 'privacy:metadata:core_payment');
 
         // The sort each user chose by clicking a table header (2026-12-06, preflight 4a).
@@ -283,6 +292,7 @@ class provider implements
             'orphanedtickets' => get_string('orphanedtickets', 'confcheckin'),
             'mytickets'       => get_string('mytickets', 'confcheckin'),
             'index'           => get_string('modulenameplural', 'confcheckin'),
+            'checkpoints'     => get_string('managecheckpoints', 'confcheckin'),
         ];
         foreach (array_table::preference_names() as $key => $name) {
             $value = get_user_preferences($name, null, $userid);
@@ -340,6 +350,15 @@ class provider implements
                  WHERE p.userid = :userid";
         $contextlist->add_from_sql($passsql, ['contextlevel' => CONTEXT_MODULE, 'userid' => $userid]);
 
+        // Scans of the person, and scans they made (2026-12-15).
+        $scansql = "SELECT ctx.id
+                  FROM {confcheckin_scan} s
+                  JOIN {course_modules} cm ON cm.instance = s.confcheckin
+                  JOIN {modules} m ON m.id = cm.module AND m.name = 'confcheckin'
+                  JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
+                 WHERE s.userid = :userid OR s.scannedby = :scannedby";
+        $contextlist->add_from_sql($scansql, ['contextlevel' => CONTEXT_MODULE, 'userid' => $userid, 'scannedby' => $userid]);
+
         $scannedbysql = "SELECT ctx.id
                   FROM {confcheckin_checkin} chk
                   JOIN {confcheckin_ticket} t ON t.id = chk.ticketid
@@ -385,6 +404,16 @@ class provider implements
         $userlist->add_from_sql(
             'userid',
             'SELECT userid FROM {confcheckin_pass} WHERE confcheckin = :confcheckin',
+            ['confcheckin' => $cm->instance]
+        );
+        $userlist->add_from_sql(
+            'userid',
+            'SELECT userid FROM {confcheckin_scan} WHERE confcheckin = :confcheckin AND userid > 0',
+            ['confcheckin' => $cm->instance]
+        );
+        $userlist->add_from_sql(
+            'scannedby',
+            'SELECT scannedby FROM {confcheckin_scan} WHERE confcheckin = :confcheckin',
             ['confcheckin' => $cm->instance]
         );
 
@@ -451,7 +480,19 @@ class provider implements
                 );
                 $exportdata = [];
                 foreach ($tickets as $ticket) {
-                    $checkin = $DB->get_record('confcheckin_checkin', ['ticketid' => $ticket->id]);
+                    // When this ticket first admitted its holder (the scan log, 2026-12-15), or
+                    // its check-in from before checkpoints.
+                    $admissions = $DB->get_records(
+                        'confcheckin_scan',
+                        ['ticketid' => $ticket->id, 'outcome' => 'admitted'],
+                        'timecreated',
+                        'id, timecreated',
+                        0,
+                        1
+                    );
+                    $checkin = $admissions
+                        ? reset($admissions)
+                        : $DB->get_record('confcheckin_checkin', ['ticketid' => $ticket->id]);
                     $exportdata[] = (object) [
                         'tickettypeid' => $ticket->tickettypeid,
                         'tickettype'   => isset($tickettypenames[$ticket->tickettypeid])
@@ -484,6 +525,37 @@ class provider implements
                         'timecreated'  => \core_privacy\local\request\transform::datetime($pass->timecreated),
                         'timemodified' => \core_privacy\local\request\transform::datetime($pass->timemodified),
                     ]
+                );
+            }
+
+            // Scans: where the person was scanned, and the scans they made, with where and the outcome.
+            $checkpointnames = $DB->get_records_menu('confcheckin_checkpoint', ['confcheckin' => $cm->instance], '', 'id, name');
+            $describe = static function (\stdClass $scan) use ($checkpointnames, $context): \stdClass {
+                return (object) [
+                    'checkpoint'  => isset($checkpointnames[$scan->checkpointid])
+                        ? format_string($checkpointnames[$scan->checkpointid], true, ['context' => $context])
+                        : null,
+                    'outcome'     => $scan->outcome,
+                    'timecreated' => \core_privacy\local\request\transform::datetime($scan->timecreated),
+                ];
+            };
+            $ownscans = $DB->get_records('confcheckin_scan', ['confcheckin' => $cm->instance, 'userid' => $user->id], 'id');
+            if ($ownscans) {
+                $writecontextdataonce();
+                writer::with_context($context)->export_data(
+                    [get_string('privacy:metadata:confcheckin_scan', 'confcheckin')],
+                    (object) ['scans' => array_values(array_map($describe, $ownscans))]
+                );
+            }
+            $madescans = $DB->get_records('confcheckin_scan', ['confcheckin' => $cm->instance, 'scannedby' => $user->id], 'id');
+            if ($madescans) {
+                $writecontextdataonce();
+                writer::with_context($context)->export_data(
+                    [
+                        get_string('privacy:metadata:confcheckin_scan', 'confcheckin'),
+                        get_string('privacy:scansmade', 'confcheckin'),
+                    ],
+                    (object) ['scansmade' => array_values(array_map($describe, $madescans))]
                 );
             }
 
@@ -551,6 +623,7 @@ class provider implements
 
         $DB->delete_records('confcheckin_ticket', ['confcheckin' => $cm->instance]);
         $DB->delete_records('confcheckin_pass', ['confcheckin' => $cm->instance]);
+        $DB->delete_records('confcheckin_scan', ['confcheckin' => $cm->instance]);
 
         // Ticket rows were removed without revoke_ticket()'s per-ticket decrement,
         // so recompute soldcount from what actually remains (FABLE.md review,
@@ -610,6 +683,12 @@ class provider implements
                 'confcheckin' => $cm->instance,
                 'userid'      => $user->id,
             ]);
+            // Scans of the person go; scans they only made for others stay, as check-ins they
+            // made always did (this class's docblock).
+            $DB->delete_records('confcheckin_scan', [
+                'confcheckin' => $cm->instance,
+                'userid'      => $user->id,
+            ]);
 
             // See delete_data_for_all_users_in_context()'s matching comment.
             \mod_confcheckin\local\ticket_service::recount_soldcount((int) $cm->instance);
@@ -663,6 +742,7 @@ class provider implements
 
         $DB->delete_records_select('confcheckin_ticket', "confcheckin = :confcheckin AND userid $insql", $params);
         $DB->delete_records_select('confcheckin_pass', "confcheckin = :confcheckin AND userid $insql", $params);
+        $DB->delete_records_select('confcheckin_scan', "confcheckin = :confcheckin AND userid $insql", $params);
 
         // See delete_data_for_all_users_in_context()'s matching comment.
         \mod_confcheckin\local\ticket_service::recount_soldcount((int) $cm->instance);

@@ -88,6 +88,10 @@ if (has_capability('mod/confcheckin:managetickettypes', $context)) {
         new moodle_url('/mod/confcheckin/promocodes.php', ['id' => $cm->id]),
         get_string('managepromocodes', 'confcheckin')
     );
+    $links[] = html_writer::link(
+        new moodle_url('/mod/confcheckin/checkpoints.php', ['id' => $cm->id]),
+        get_string('managecheckpoints', 'confcheckin')
+    );
 }
 if (has_capability('mod/confcheckin:managetemplates', $context)) {
     $links[] = html_writer::link(

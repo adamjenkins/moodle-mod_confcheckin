@@ -119,4 +119,52 @@ final class upgrade_test extends advanced_testcase {
         }
         $this->assertSame($tokens[1], $tokens[2]);
     }
+
+    /**
+     * 2026121502 gives every activity the check-in point it had (any ticket, once, counts for
+     * attendance) and makes its check-ins admitted scans there, so certificates stay earned. A
+     * second run changes nothing.
+     */
+    public function test_2026121502_makes_checkpoints_and_scans_from_checkins(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/confcheckin/db/upgrade.php');
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+        // As before checkpoints: none, and a check-in on the ticket.
+        $DB->delete_records('confcheckin_checkpoint', ['confcheckin' => $confcheckin->id]);
+        $holder = $this->getDataGenerator()->create_user();
+        $staff = $this->getDataGenerator()->create_user();
+        $ticketid = $DB->insert_record('confcheckin_ticket', (object) [
+            'confcheckin'  => $confcheckin->id,
+            'tickettypeid' => 1,
+            'userid'       => $holder->id,
+            'origin'       => 'free',
+            'qrtoken'      => str_repeat('a', 64),
+            'timecreated'  => time(),
+            'timemodified' => time(),
+        ]);
+        $DB->insert_record('confcheckin_checkin', (object) [
+            'ticketid' => $ticketid, 'scannedby' => $staff->id, 'timecreated' => 1800000000,
+        ]);
+
+        foreach ([1, 2] as $run) {
+            set_config('version', 2026121501, 'mod_confcheckin');
+            $this->assertTrue(xmldb_confcheckin_upgrade(2026121501));
+            $checkpoints = $DB->get_records('confcheckin_checkpoint', ['confcheckin' => $confcheckin->id]);
+            $this->assertCount(1, $checkpoints, "Run $run");
+            $checkpoint = reset($checkpoints);
+            $this->assertEquals([1, 1, 'once'], [$checkpoint->alltypes, $checkpoint->countsforattendance, $checkpoint->mode]);
+            $scans = $DB->get_records('confcheckin_scan', ['confcheckin' => $confcheckin->id]);
+            $this->assertCount(1, $scans, "Run $run");
+            $scan = reset($scans);
+            $this->assertEquals(
+                [$checkpoint->id, $holder->id, $ticketid, $staff->id, 'admitted', 1800000000],
+                [$scan->checkpointid, $scan->userid, $scan->ticketid, $scan->scannedby, $scan->outcome, $scan->timecreated]
+            );
+        }
+        $this->assertTrue(\mod_confcheckin\local\scan_service::has_attended((int) $confcheckin->id, (int) $holder->id));
+    }
 }

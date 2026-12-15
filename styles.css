@@ -141,24 +141,71 @@
 .mod_confcheckin-scanner-result {
     margin-top: 1rem;
     padding: 0.75rem 1rem;
-    border-radius: 4px;
+    border-radius: 6px;
     font-weight: 600;
     min-height: 1.5em;
 }
 
-.mod_confcheckin-scanner-result-success {
-    background-color: var(--mds-bg-feedback-success-subtle, var(--bs-success-bg-subtle, #d4edda));
-    color: var(--mds-text-feedback-success, var(--bs-success-text-emphasis, #155724));
+/* The scan result (2026-12-15): a full-width solid panel the door reads at a glance, left-aligned
+   lines (owner, 2026-12-15: centred lines "look disjointed"). Text colours meet WCAG AA on each. */
+.mod_confcheckin-scanner-result-green,
+.mod_confcheckin-scanner-result-amber,
+.mod_confcheckin-scanner-result-red {
+    padding: 1.25rem 1.5rem;
+    min-height: 8rem;
 }
 
-.mod_confcheckin-scanner-result-warning {
-    background-color: var(--mds-bg-feedback-warning-subtle, var(--bs-warning-bg-subtle, #fff3cd));
-    color: var(--mds-text-feedback-warning, var(--bs-warning-text-emphasis, #856404));
+.mod_confcheckin-scanner-result-green {
+    background-color: #1e7e34;
+    color: #fff;
 }
 
-.mod_confcheckin-scanner-result-error {
-    background-color: var(--mds-bg-feedback-danger-subtle, var(--bs-danger-bg-subtle, #f8d7da));
-    color: var(--mds-text-feedback-danger, var(--bs-danger-text-emphasis, #721c24));
+.mod_confcheckin-scanner-result-amber {
+    background-color: #ffc107;
+    color: #212529;
+}
+
+.mod_confcheckin-scanner-result-red {
+    background-color: #b02a37;
+    color: #fff;
+}
+
+.mod_confcheckin-scanner-result-title {
+    font-size: 1.75rem;
+    line-height: 1.2;
+}
+
+.mod_confcheckin-scanner-result-name {
+    font-size: 2.25rem;
+    line-height: 1.2;
+    margin-top: 0.25rem;
+}
+
+.mod_confcheckin-scanner-result-detail {
+    font-size: 1.1rem;
+    font-weight: 400;
+    margin-top: 0.5rem;
+}
+
+/* Where this device scans, above the camera. */
+.mod_confcheckin-scanner-checkpoint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.mod_confcheckin-scanner-checkpointname {
+    font-size: 1.5rem;
+    font-weight: 600;
+}
+
+.mod_confcheckin-checkpointchooser {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
 }
 
 .mod_confcheckin-scanner-log {

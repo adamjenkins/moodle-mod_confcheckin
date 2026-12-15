@@ -128,7 +128,12 @@ if ($reissueuserid) {
     }
     require_sesskey();
     pass_service::reissue((int) $confcheckin->id, (int) $pass->userid);
-    redirect($pageurl, get_string('passreissued', 'confcheckin', s(fullname($holder))), null, \core\output\notification::NOTIFY_SUCCESS);
+    redirect(
+        $pageurl,
+        get_string('passreissued', 'confcheckin', s(fullname($holder))),
+        null,
+        \core\output\notification::NOTIFY_SUCCESS
+    );
 }
 
 // The activity name is already shown by core's page/activity header (see view.php).

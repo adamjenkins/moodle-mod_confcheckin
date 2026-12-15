@@ -176,7 +176,7 @@ final class print_layers_test extends advanced_testcase {
             $this->assertStringContainsString($this->utf16($text), $bytes);
         }
         foreach ($tickets as $ticket) {
-            // [[qrtoken]] prints the holder's pass (2026-12-15).
+            // The [[qrtoken]] placeholder prints the holder's pass (2026-12-15).
             $token = \mod_confcheckin\local\pass_service::get_token((int) $confcheckin->id, (int) $ticket->userid);
             $this->assertStringContainsString($this->utf16(substr($token, 0, 12)), $bytes);
         }

@@ -95,6 +95,10 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $oldpass = \mod_confcheckin\local\pass_service::get_token((int) $confcheckin->id, (int) $attendee->id);
 
         \mod_confcheckin\local\checkin_service::record_checkin((int) $confcheckin->id, $oldpass, (int) $staff->id);
+        // A second checkpoint admitting only this type, daily (2026-12-15).
+        \mod_confcheckin\local\checkpoint_service::save((int) $confcheckin->id, (object) [
+            'name' => 'Reception', 'mode' => 'daily', 'alltypes' => 0, 'countsforattendance' => 0,
+        ], [$tickettypeid]);
 
         $newcourseid = $this->backup_and_restore($course);
 
@@ -117,6 +121,16 @@ final class restore_confcheckin_test extends \restore_date_testcase {
 
         $newpromocode = $DB->get_record('confcheckin_promocode', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
         $this->assertSame((int) $newtickettype->id, (int) $newpromocode->tickettypeid);
+
+        // The checkpoints come back in order with their settings, the reception's type mapped.
+        $newcheckpoints = array_values(\mod_confcheckin\local\checkpoint_service::get_checkpoints((int) $newconfcheckin->id));
+        $this->assertSame(['Check-in', 'Reception'], array_column($newcheckpoints, 'name'));
+        $this->assertSame('daily', $newcheckpoints[1]->mode);
+        $this->assertSame(
+            [(int) $newtickettype->id],
+            \mod_confcheckin\local\checkpoint_service::get_type_ids((int) $newcheckpoints[1]->id)
+        );
+        $this->assertTrue(\mod_confcheckin\local\scan_service::has_attended((int) $newconfcheckin->id, (int) $attendee->id));
         $this->assertNotSame($promocodeid, (int) $newpromocode->id);
 
         $newticket = $DB->get_record('confcheckin_ticket', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
@@ -139,7 +153,7 @@ final class restore_confcheckin_test extends \restore_date_testcase {
             $this->assertSame('error:qrtokenwrongevent', $e->errorcode);
         }
 
-        $newcheckin = $DB->get_record('confcheckin_checkin', ['ticketid' => $newticket->id], '*', MUST_EXIST);
+        $newcheckin = $DB->get_record('confcheckin_scan', ['ticketid' => $newticket->id, 'outcome' => 'admitted'], '*', MUST_EXIST);
         $this->assertSame((int) $staff->id, (int) $newcheckin->scannedby);
 
         $newtemplate = $DB->get_record('confcheckin_template', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);

@@ -32,6 +32,13 @@ $functions = [
         'ajax'         => true,
         'capabilities' => 'mod/confcheckin:scancheckin',
     ],
+    'mod_confcheckin_scan' => [
+        'classname'    => 'mod_confcheckin\external\scan',
+        'description'  => 'Scans a pass at a checkpoint: admitted, already admitted, or no ticket that admits there.',
+        'type'         => 'write',
+        'ajax'         => true,
+        'capabilities' => 'mod/confcheckin:scancheckin',
+    ],
     'mod_confcheckin_toggle_tickettype_visible' => [
         'classname'    => 'mod_confcheckin\external\toggle_tickettype_visible',
         'description'  => 'Sets a ticket type\'s visible flag, for the quick-toggle switch on the Manage ticket types page.',

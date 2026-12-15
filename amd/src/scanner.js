@@ -18,8 +18,13 @@ import {get_strings as getStrings} from 'core/str';
 
 /**
  * QR check-in scanner (scan.php, camera-only rework 2026-07-09): submits a
- * scanned token to mod_confcheckin_record_checkin and shows the result
- * inline, keeping a running log for the scanning session.
+ * scanned pass to mod_confcheckin_scan at the page's checkpoint and shows the
+ * result inline, keeping a running log for the scanning session.
+ *
+ * Since checkpoints (2026-12-15) the result is a big panel in one of three
+ * colours, each with its own sound, so the door can read it at a glance:
+ * green (admitted), amber (already admitted here), red (no ticket that admits
+ * here, or not a pass of this event).
  *
  * Camera starts automatically on page load -- there is no manual/typed input
  * path any more. Two decode strategies are supported, chosen once per page
@@ -43,8 +48,8 @@ import {get_strings as getStrings} from 'core/str';
  * so the operator can switch (e.g. front/back on a phone, or between
  * multiple webcams on a desktop).
  *
- * For attendee privacy, both the result banner and each scan-log entry
- * auto-clear 3 seconds after being shown, so a scanned name never stays on
+ * For attendee privacy, both the result panel and each scan-log entry
+ * auto-clear a few seconds after being shown, so a scanned name never stays on
  * screen indefinitely.
  *
  * @module     mod_confcheckin/scanner
@@ -55,25 +60,36 @@ import {get_strings as getStrings} from 'core/str';
 /** How long a decoded value must go unseen before it can trigger another submit. */
 const REDETECT_COOLDOWN_MS = 3000;
 
-/** How long the result banner and each log entry stay visible before clearing, for privacy. */
-const RESULT_HIDE_MS = 3000;
+/** How long the result panel and each log entry stay visible before clearing, for privacy. */
+const RESULT_HIDE_MS = 4000;
+
+/**
+ * The sound of each result colour: [frequency Hz, start s, length s] per tone. Green one high
+ * tone, amber two middle ones, red a long low one -- told apart without looking.
+ */
+const TONES = {
+    green: [[880, 0, 0.18]],
+    amber: [[660, 0, 0.12], [660, 0.2, 0.12]],
+    red: [[220, 0, 0.5]],
+};
 
 /** Decode-loop poll interval (~10fps): keeps pure-JS (jsQR) decoding from pegging the CPU. */
 const FRAME_INTERVAL_MS = 100;
 
-/** localStorage key the mute checkbox's state is persisted under, across page loads. */
+/** The key in localStorage the mute checkbox's state is persisted under, across page loads. */
 const MUTE_STORAGE_KEY = 'mod_confcheckin_scanner_muted';
 
 /**
- * Calls mod_confcheckin_record_checkin.
+ * Calls mod_confcheckin_scan.
  *
  * @param {Number} cmid The confcheckin course-module id
- * @param {String} qrtoken The scanned QR token
+ * @param {Number} checkpointid The checkpoint this page scans at
+ * @param {String} token The scanned pass token
  * @return {Promise}
  */
-const recordCheckin = (cmid, qrtoken) => Ajax.call([{
-    methodname: 'mod_confcheckin_record_checkin',
-    args: {cmid, qrtoken},
+const scanPass = (cmid, checkpointid, token) => Ajax.call([{
+    methodname: 'mod_confcheckin_scan',
+    args: {cmid, checkpointid, token},
 }])[0];
 
 /**
@@ -85,18 +101,18 @@ const recordCheckin = (cmid, qrtoken) => Ajax.call([{
  *
  * @param {HTMLElement} logEl The <ul> log element
  * @param {String} text The log line text
- * @param {Boolean} isError Whether to style this entry as an error
+ * @param {String} colour green, amber or red
  */
-const prependLogEntry = (logEl, text, isError) => {
+const prependLogEntry = (logEl, text, colour) => {
     const item = document.createElement('li');
-    item.className = isError ? 'text-danger' : 'text-success';
+    item.className = {green: 'text-success', amber: 'text-warning-emphasis'}[colour] || 'text-danger';
     item.textContent = text;
     logEl.insertBefore(item, logEl.firstChild);
     window.setTimeout(() => item.remove(), RESULT_HIDE_MS);
 };
 
 /**
- * Plays a short synthesised "success" beep via the Web Audio API (user request,
+ * Plays the result colour's sound (TONES) via the Web Audio API (user request,
  * 2026-07-08 -- feedback that a scan succeeded, distinct from the visual-only
  * border flash/checkmark, useful when not looking directly at the screen/camera
  * preview). Synthesised rather than an audio file asset: no third-party asset
@@ -109,8 +125,9 @@ const prependLogEntry = (logEl, text, isError) => {
  * scanning itself, matching submitToken()'s own "never throw" contract.
  *
  * @param {Object} state The module state object
+ * @param {String} colour green, amber or red
  */
-const playSuccessBeep = (state) => {
+const playTone = (state, colour) => {
     if (state.muted) {
         return;
     }
@@ -130,19 +147,22 @@ const playSuccessBeep = (state) => {
         }
         const ctx = state.audioContext;
 
-        const oscillator = ctx.createOscillator();
-        const gain = ctx.createGain();
-        oscillator.type = 'sine';
-        oscillator.frequency.value = 880;
-        // Ramp rather than a hard on/off: avoids an audible click at the start/end
-        // of the tone. Exponential ramps can't target exactly 0, hence 0.0001.
-        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + 0.01);
-        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
-        oscillator.connect(gain);
-        gain.connect(ctx.destination);
-        oscillator.start();
-        oscillator.stop(ctx.currentTime + 0.2);
+        (TONES[colour] || TONES.red).forEach(([frequency, start, length]) => {
+            const oscillator = ctx.createOscillator();
+            const gain = ctx.createGain();
+            const at = ctx.currentTime + start;
+            oscillator.type = colour === 'red' ? 'square' : 'sine';
+            oscillator.frequency.value = frequency;
+            // Ramp rather than a hard on/off: avoids an audible click at the start/end
+            // of the tone. Exponential ramps can't target exactly 0, hence 0.0001.
+            gain.gain.setValueAtTime(0.0001, at);
+            gain.gain.exponentialRampToValueAtTime(colour === 'red' ? 0.15 : 0.3, at + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+            oscillator.connect(gain);
+            gain.connect(ctx.destination);
+            oscillator.start(at);
+            oscillator.stop(at + length + 0.02);
+        });
     } catch (exception) {
         window.console.warn(exception);
     }
@@ -167,82 +187,80 @@ const flashCameraSuccess = (state) => {
 };
 
 /**
- * Sets the result banner's content and schedules it to clear after
+ * Sets the result panel's content and schedules it to clear after
  * RESULT_HIDE_MS, for attendee privacy. A single shared timeout is correct
- * here (unlike the per-entry log timers): the banner only ever shows the most
+ * here (unlike the per-entry log timers): the panel only ever shows the most
  * recent result, so a newer call legitimately supersedes and reschedules any
- * pending hide from a previous one.
+ * pending hide from a previous one. Text only (textContent), never HTML.
  *
  * @param {Object} state The module state object
- * @param {String} text The banner text
- * @param {String} className The full className to set on the banner element
+ * @param {String|null} colour green, amber, red, or null for a neutral line
+ * @param {String} title The big line
+ * @param {String} name The person's name, or ''
+ * @param {String} detail A smaller line, or ''
  */
-const showResult = (state, text, className) => {
+const showResult = (state, colour, title, name = '', detail = '') => {
     window.clearTimeout(state.resultHideTimeout);
-    state.resultEl.className = className;
-    state.resultEl.textContent = text;
+    state.resultEl.className = 'mod_confcheckin-scanner-result'
+        + (colour ? ` mod_confcheckin-scanner-result-${colour}` : '');
+    state.resultEl.replaceChildren();
+    [[title, 'title'], [name, 'name'], [detail, 'detail']].forEach(([text, part]) => {
+        if (text) {
+            const line = document.createElement('div');
+            line.className = `mod_confcheckin-scanner-result-${part}`;
+            line.textContent = text;
+            state.resultEl.appendChild(line);
+        }
+    });
     state.resultHideTimeout = window.setTimeout(() => {
-        state.resultEl.textContent = '';
+        state.resultEl.replaceChildren();
         state.resultEl.className = 'mod_confcheckin-scanner-result';
     }, RESULT_HIDE_MS);
 };
 
 /**
  * Submits one decoded token: calls the AJAX endpoint, shows the result
- * (success/already checked in/error) in the result banner, and logs it. Never
- * throws -- an AJAX exception (invalid token, wrong-event token, capability
- * loss mid-session) is caught and shown as an error result like any other
- * outcome, so one bad scan never breaks the scanning session.
+ * (green/amber/red) in the result panel with its sound, and logs it. Never
+ * throws -- an AJAX exception (capability loss mid-session, a network error)
+ * is caught and shown as a red result like any other outcome, so one bad scan
+ * never breaks the scanning session.
  *
  * @param {Object} state The module state object
- * @param {String} qrtoken The scanned QR token
+ * @param {String} token The scanned pass token
  * @return {Promise}
  */
-const submitToken = async(state, qrtoken) => {
-    const trimmed = qrtoken.trim();
+const submitToken = async(state, token) => {
+    const trimmed = token.trim();
     if (!trimmed) {
         return null;
     }
 
-    showResult(state, state.strings.scanning, 'mod_confcheckin-scanner-result');
+    showResult(state, null, state.strings.scanning);
 
     try {
-        const result = await recordCheckin(state.cmid, trimmed);
-        const label = result.alreadycheckedin ? state.strings.alreadycheckedin : state.strings.checkedin;
-        const message = `${label}: ${result.fullname} (${result.tickettype})`;
-
-        showResult(
-            state,
-            message,
-            'mod_confcheckin-scanner-result '
-                + (result.alreadycheckedin ? 'mod_confcheckin-scanner-result-warning' : 'mod_confcheckin-scanner-result-success')
-        );
-        prependLogEntry(state.logEl, message, false);
-
-        // Success feedback (user request, 2026-07-08): only for a genuinely NEW
-        // check-in, not a re-scan of an already-checked-in ticket -- an
-        // "alreadycheckedin" result already gets its own distinct warning styling
-        // above, and re-beeping/re-flashing green on every accidental re-scan of a
-        // still-visible QR code would be noisy and would muddy "this just worked"
-        // as a signal. Both the beep and the border flash/checkmark always apply
-        // now (camera is the only input path left).
-        if (!result.alreadycheckedin) {
-            playSuccessBeep(state);
+        const result = await scanPass(state.cmid, state.checkpointid, trimmed);
+        showResult(state, result.colour, result.title, result.name, result.detail);
+        prependLogEntry(state.logEl, result.name ? `${result.title}: ${result.name}` : result.title, result.colour);
+        playTone(state, result.colour);
+        // The border flash and checkmark only for a new admission: a re-scan of a
+        // still-visible badge must not look like "this just worked" again.
+        if (result.colour === 'green') {
             flashCameraSuccess(state);
         }
 
         return result;
     } catch (exception) {
         const message = exception.message || String(exception);
-        showResult(state, message, 'mod_confcheckin-scanner-result mod_confcheckin-scanner-result-error');
-        prependLogEntry(state.logEl, message, true);
+        showResult(state, 'red', message);
+        prependLogEntry(state.logEl, message, 'red');
+        playTone(state, 'red');
 
         return null;
     }
 };
 
 /**
- * Maps a getUserMedia failure to one of this module's specific cameraerror_*
+ * Maps a getUserMedia failure to one of this module's specific cameraerror*
  * lang strings, so the operator sees an actionable message rather than one
  * generic catch-all -- there is no fallback UI left to point them at instead.
  *
@@ -252,10 +270,10 @@ const submitToken = async(state, qrtoken) => {
 const cameraErrorKeyFor = (exception) => {
     const name = exception && exception.name;
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        return 'cameraerror_denied';
+        return 'cameraerrorDenied';
     }
     if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
-        return 'cameraerror_notfound';
+        return 'cameraerrorNotfound';
     }
     return 'cameraerror';
 };
@@ -545,11 +563,11 @@ const stopCameraScanning = (state) => {
  */
 const startScanning = async(state) => {
     if (!window.isSecureContext) {
-        showCameraError(state, 'cameraerror_insecurecontext');
+        showCameraError(state, 'cameraerrorInsecurecontext');
         return;
     }
     if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
-        showCameraError(state, 'cameraerror_notsupported');
+        showCameraError(state, 'cameraerrorNotsupported');
         return;
     }
 
@@ -577,22 +595,21 @@ const startScanning = async(state) => {
  * Initialises the scanner page.
  *
  * @param {Number} cmid The confcheckin course-module id
+ * @param {Number} checkpointid The checkpoint this page scans at
  * @return {Promise}
  */
-export const init = async(cmid) => {
+export const init = async(cmid, checkpointid) => {
     const root = document.getElementById('mod_confcheckin-scanner-root');
     if (!root) {
         return;
     }
 
     const [
-        scanning, checkedin, alreadycheckedin, scanwithcamera, cameraerror,
+        scanning, scanwithcamera, cameraerror,
         cameraerrorDenied, cameraerrorNotfound, cameraerrorInsecurecontext,
         cameraerrorNotsupported, noqrdecodersupport,
     ] = await getStrings([
         {key: 'scanning', component: 'mod_confcheckin'},
-        {key: 'checkedin', component: 'mod_confcheckin'},
-        {key: 'alreadycheckedin', component: 'mod_confcheckin'},
         {key: 'scanwithcamera', component: 'mod_confcheckin'},
         {key: 'cameraerror', component: 'mod_confcheckin'},
         {key: 'cameraerror_denied', component: 'mod_confcheckin'},
@@ -602,17 +619,16 @@ export const init = async(cmid) => {
         {key: 'noqrdecodersupport', component: 'mod_confcheckin'},
     ]);
 
-    const strings = {scanning, checkedin, alreadycheckedin, scanwithcamera, cameraerror, noqrdecodersupport};
-    // Bracket-assigned rather than declared as object-literal keys: these
-    // deliberately match their underscored lang-string keys 1:1 (see
-    // cameraErrorKeyFor()'s return values), not camelCase identifiers.
-    strings['cameraerror_denied'] = cameraerrorDenied;
-    strings['cameraerror_notfound'] = cameraerrorNotfound;
-    strings['cameraerror_insecurecontext'] = cameraerrorInsecurecontext;
-    strings['cameraerror_notsupported'] = cameraerrorNotsupported;
+    // The camera error keys are the camelCase forms of their lang strings' keys
+    // (cameraerror_denied is cameraerrorDenied): see cameraErrorKeyFor().
+    const strings = {
+        scanning, scanwithcamera, cameraerror, noqrdecodersupport,
+        cameraerrorDenied, cameraerrorNotfound, cameraerrorInsecurecontext, cameraerrorNotsupported,
+    };
 
     const state = {
         cmid,
+        checkpointid,
         resultEl: root.querySelector('.mod_confcheckin-scanner-result'),
         errorEl: root.querySelector('.mod_confcheckin-scanner-error'),
         logEl: root.querySelector('.mod_confcheckin-scanner-log'),

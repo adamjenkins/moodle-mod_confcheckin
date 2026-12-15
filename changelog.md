@@ -2,8 +2,9 @@
 
 ## [Unreleased]
 
-`$plugin->version` 2026120600 -> 2026121501 (schema changes: three columns on
-`confcheckin_template`, the new `confcheckin_pass` table); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
+`$plugin->version` 2026120600 -> 2026121502 (schema changes: three columns on
+`confcheckin_template`; the new tables `confcheckin_pass`, `confcheckin_checkpoint`,
+`confcheckin_checkpoint_type` and `confcheckin_scan`); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
 2026-12-14: "the badges are going to be Japanese postcard style size. That means 100
 millimeters wide by 150 millimeters tall ... Affiliation on the badge would definitely be a
 plus ... Bold would probably be better ... Definitely need the ability to print all the badges
@@ -22,6 +23,23 @@ at once").
   both made fresh, so the badges must be reprinted"). Deleting the activity, a course reset of
   tickets and the privacy API delete passes; a privacy export says the pass exists and when it
   was made, never its token.
+- Checkpoints (owner, 2026-12-15: "we should have a second check-in where we can check them
+  into the banquet and just scan the same QR code"): scan points such as "Conference entry" and
+  "Reception", on a new Checkpoints page for whoever manages ticket types. Each says which
+  ticket types admit there (any, or a chosen list), whether a person is admitted once or once a
+  day, and whether being admitted there proves attendance. Every activity starts with one,
+  "Check-in" (any ticket, once, counts), and the upgrade gives each existing activity that one
+  with its check-ins as admissions, so earned certificates stay earned.
+- The scanner asks where it is scanning (when there is more than one checkpoint) and shows each
+  result as a large panel with its own sound: green "Admitted" with the ticket type, amber
+  "Already admitted" with when and by whom, red "No ticket for <checkpoint>" naming the tickets
+  the person does hold, red "Badge not recognised" (also for a holder outside the scanner's
+  groups), red "This badge is for another event". New web service `mod_confcheckin_scan`.
+- Every scan is logged (`confcheckin_scan`), the refused ones too: where, who, by whom, when
+  and the outcome. Backups carry checkpoints, and the scans with user data; a backup from
+  before checkpoints restores with the default checkpoint and its check-ins as admissions.
+  Privacy export, deletion, course reset and activity deletion cover scans.
+
 - "Reissue pass" on the check-in report (ticket type managers), for a lost badge or one whose
   QR code was photographed: a new token at once, and the old badge scans as unknown.
 
@@ -101,6 +119,10 @@ at once").
 
 ### Changed
 
+- A certificate is earned by being admitted at a checkpoint that counts for attendance, not by
+  a ticket's check-in: one per person, on their first ticket. Being admitted at the reception
+  alone earns none. The check-in report's toggle records or removes that attendance.
+- `mod_confcheckin_record_checkin` scans at the first checkpoint that counts for attendance.
 - A ticket's QR code is now the same picture every time it is printed. TCPDF's QR encoder tried
   some of its masks in a random order, so the same ticket printed a different (equally valid)
   code each time; `placeholder::qr_image_tag()` now seeds that choice from the token. A reprint,

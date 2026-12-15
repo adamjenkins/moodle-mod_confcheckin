@@ -491,7 +491,7 @@ final class ticket_service_test extends advanced_testcase {
         ticket_service::revoke_ticket((int) $ticket->id);
 
         $this->assertFalse($DB->record_exists('confcheckin_ticket', ['id' => $ticket->id]));
-        $this->assertFalse($DB->record_exists('confcheckin_checkin', ['ticketid' => $ticket->id]));
+        $this->assertFalse($DB->record_exists('confcheckin_scan', ['ticketid' => $ticket->id]));
         $this->assertSame(0, (int) $DB->get_field('confcheckin_tickettype', 'soldcount', ['id' => $tickettypeid]));
 
         // The freed capacity is usable again.

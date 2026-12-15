@@ -80,10 +80,8 @@ class report_table extends array_table {
             if ($checkedintickets) {
                 $ischeckedin = true;
                 $latestcheckintime = max(array_map(fn($ticket) => (int) $ticket->checkedintime, $checkedintickets));
-                $checkintimetext = implode(', ', array_map(
-                    fn($ticket) => userdate((int) $ticket->checkedintime),
-                    $checkedintickets
-                ));
+                // Attendance is per person (2026-12-15): every ticket carries the same time.
+                $checkintimetext = userdate($latestcheckintime);
             }
         } else {
             $tickettypetext = get_string('noticketheld', 'confcheckin');

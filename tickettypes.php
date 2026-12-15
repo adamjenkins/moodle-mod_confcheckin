@@ -87,6 +87,8 @@ if ($deleteid) {
     // be redeemed again and previously failed with the wrong-entity
     // error:invalidtickettype message (FABLE.md review, 2026-07-09).
     $DB->delete_records('confcheckin_promocode', ['tickettypeid' => $deleteid, 'confcheckin' => $confcheckin->id]);
+    // A checkpoint that listed the type no longer does.
+    $DB->delete_records('confcheckin_checkpoint_type', ['tickettypeid' => $tickettype->id]);
     $DB->delete_records('confcheckin_tickettype', ['id' => $deleteid, 'confcheckin' => $confcheckin->id]);
     marker::delete_image($context, (int) $deleteid);
     redirect(

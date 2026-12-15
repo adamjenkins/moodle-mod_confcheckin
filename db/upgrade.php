@@ -287,5 +287,102 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121501, 'confcheckin');
     }
 
+    if ($oldversion < 2026121502) {
+        // Checkpoints and the scan log (owner, 2026-12-15).
+        $table = new xmldb_table('confcheckin_checkpoint');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('confcheckin', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('name', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('sortorder', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('mode', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, 'once');
+        $table->add_field('alltypes', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('countsforattendance', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('confcheckin', XMLDB_KEY_FOREIGN, ['confcheckin'], 'confcheckin', ['id']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        $table = new xmldb_table('confcheckin_checkpoint_type');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('checkpointid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('tickettypeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('checkpointid', XMLDB_KEY_FOREIGN, ['checkpointid'], 'confcheckin_checkpoint', ['id']);
+        $table->add_key('tickettypeid', XMLDB_KEY_FOREIGN, ['tickettypeid'], 'confcheckin_tickettype', ['id']);
+        $table->add_index('checkpointtype', XMLDB_INDEX_UNIQUE, ['checkpointid', 'tickettypeid']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        $table = new xmldb_table('confcheckin_scan');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('confcheckin', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('checkpointid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('ticketid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('scannedby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('outcome', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, 'admitted');
+        $table->add_field('day', XMLDB_TYPE_INTEGER, '8', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('confcheckin', XMLDB_KEY_FOREIGN, ['confcheckin'], 'confcheckin', ['id']);
+        $table->add_key('checkpointid', XMLDB_KEY_FOREIGN, ['checkpointid'], 'confcheckin_checkpoint', ['id']);
+        $table->add_key('scannedby', XMLDB_KEY_FOREIGN, ['scannedby'], 'user', ['id']);
+        $table->add_index('checkpointuserday', XMLDB_INDEX_NOTUNIQUE, ['checkpointid', 'userid', 'day']);
+        $table->add_index('confcheckinuser', XMLDB_INDEX_NOTUNIQUE, ['confcheckin', 'userid']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        // Every activity gets the check-in point it had: any ticket admits, once, and it proves
+        // attendance. Its check-ins become admitted scans there. Re-runnable: an activity that
+        // has a checkpoint already is left alone. Written out here, not through the services.
+        $now = time();
+        $timezone = \core_date::get_server_timezone();
+        $instances = $DB->get_recordset('confcheckin', null, 'id', 'id');
+        foreach ($instances as $instance) {
+            if ($DB->record_exists('confcheckin_checkpoint', ['confcheckin' => $instance->id])) {
+                continue;
+            }
+            $checkpointid = $DB->insert_record('confcheckin_checkpoint', (object) [
+                'confcheckin'         => $instance->id,
+                'name'                => get_string('defaultcheckpoint', 'confcheckin'),
+                'sortorder'           => 0,
+                'mode'                => 'once',
+                'alltypes'            => 1,
+                'countsforattendance' => 1,
+                'timecreated'         => $now,
+                'timemodified'        => $now,
+            ]);
+            $checkins = $DB->get_recordset_sql(
+                'SELECT c.id, c.ticketid, c.scannedby, c.timecreated, t.userid
+                   FROM {confcheckin_checkin} c
+                   JOIN {confcheckin_ticket} t ON t.id = c.ticketid
+                  WHERE t.confcheckin = ?
+               ORDER BY c.id',
+                [$instance->id]
+            );
+            foreach ($checkins as $checkin) {
+                $DB->insert_record('confcheckin_scan', (object) [
+                    'confcheckin'  => $instance->id,
+                    'checkpointid' => $checkpointid,
+                    'userid'       => $checkin->userid,
+                    'ticketid'     => $checkin->ticketid,
+                    'scannedby'    => $checkin->scannedby,
+                    'outcome'      => 'admitted',
+                    'day'          => (int) userdate((int) $checkin->timecreated, '%Y%m%d', $timezone, false),
+                    'timecreated'  => $checkin->timecreated,
+                ]);
+            }
+            $checkins->close();
+        }
+        $instances->close();
+
+        upgrade_mod_savepoint(true, 2026121502, 'confcheckin');
+    }
+
     return true;
 }
