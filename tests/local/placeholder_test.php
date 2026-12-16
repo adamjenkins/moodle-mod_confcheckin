@@ -608,4 +608,22 @@ final class placeholder_test extends advanced_testcase {
         $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $presenter, 'badge');
         $this->assertSame('[  ] One<br>[  ] Two', $context['presentationinfo']);
     }
+
+    /**
+     * Talks that tie (unscheduled, or at the same time) are listed in submission order whatever
+     * order they arrive in: the accepted list comes newest first with no tiebreak, so two made in
+     * the same second came in the database's order, and CI printed "Second Talk" first.
+     */
+    public function test_presentationinfo_ties_are_in_submission_order(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        [$confcheckin, , , , $ids] = $this->create_presenter_fixture(['One', 'Two', 'Three']);
+        [$insql, $params] = $DB->get_in_or_equal($ids);
+        $submissions = array_values($DB->get_records_select('confsubmissions_submission', "id $insql", $params, 'id DESC'));
+        $this->assertSame(array_reverse($ids), array_map(fn ($s) => (int) $s->id, $submissions));
+
+        $method = new \ReflectionMethod(placeholder::class, 'render_presentationinfo');
+        $this->assertSame('One<br>Two<br>Three', $method->invoke(null, $submissions, (int) $confcheckin->id, 'badge'));
+    }
 }

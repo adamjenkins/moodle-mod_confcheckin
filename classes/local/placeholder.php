@@ -309,20 +309,23 @@ class placeholder {
         $format = self::get_presentationinfo_format($confcheckinid, $templatetype);
 
         // Each talk's place in Conference scheduler, if any, and the list in start-time order:
-        // scheduled talks first, earliest first; unscheduled ones after, in their own order.
+        // scheduled talks first, earliest first; unscheduled ones after. Ties (unscheduled talks,
+        // or two at the same time) go in submission order, by id: the order the submissions arrive
+        // in has no tiebreak of its own (newest first, so talks made in the same second come in
+        // whatever order the database returns), and a badge must list them the same way on every
+        // print.
         $entries = [];
-        foreach (array_values($submissions) as $index => $submission) {
+        foreach ($submissions as $submission) {
             $schedule = \mod_confprogram\local\schedule_info::get_for_submission((int) $submission->id);
             $entries[] = [
                 'submission' => $submission,
                 'schedule'   => !empty($schedule['starttime']) ? $schedule : null,
-                'index'      => $index,
             ];
         }
         usort($entries, static function (array $a, array $b): int {
             $astart = $a['schedule'] ? (int) $a['schedule']['starttime'] : PHP_INT_MAX;
             $bstart = $b['schedule'] ? (int) $b['schedule']['starttime'] : PHP_INT_MAX;
-            return [$astart, $a['index']] <=> [$bstart, $b['index']];
+            return [$astart, (int) $a['submission']->id] <=> [$bstart, (int) $b['submission']->id];
         });
 
         $rendered = array_map(

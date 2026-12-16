@@ -198,6 +198,13 @@ print all the badges at once"). No reported issues or pull requests went into th
   - `mod/confcheckin:grantsponsorticket` had no risk flag although its result names the person
     scanned; it is now `RISK_PERSONAL`
     (`sponsor_grant_test::test_grant_capability_is_flagged_personal`).
+- `[[presentationinfo]]` could list a presenter's unscheduled talks (or two at the same time) in a
+  different order on two prints: ties kept the order the accepted submissions arrived in, which is
+  newest first with no tiebreak, so talks submitted in the same second came in the database's
+  order (CI run 49681895710 printed "Second Talk" first on one MariaDB row). Ties now go in
+  submission order, by submission id (`placeholder::render_presentationinfo()`). Test:
+  `placeholder_test::test_presentationinfo_ties_are_in_submission_order`, which feeds the talks
+  newest first and failed on the unfixed code with "Three<br>Two<br>One".
 - Two sponsor staff phones scanning the same guest at once could each give a guest ticket: the
   "already given" and "already holds that type" checks ran before the sponsor's lock was taken.
   Every check now runs under the lock. No test: PHPUnit runs one request at a time, so the race

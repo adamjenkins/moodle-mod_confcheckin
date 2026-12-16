@@ -44,6 +44,8 @@ gains new tables; upgrading keeps every ticket, check-in and earned certificate.
     one error message;
   - restore cleans checkpoint and sponsor names, door notes and scan outcomes;
   - a guest's privacy export names their sponsor.
+  - a presenter's talks that are not scheduled (or share a time) now always print in the order
+    they were submitted, the same on every print.
 - The release is published to the Moodle Plugins directory from its git tag.
 
 See `changelog.md` for the full development history.
