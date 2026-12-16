@@ -289,6 +289,30 @@ final class print_layers_test extends advanced_testcase {
     }
 
     /**
+     * The names in that error are escaped: badges.php shows it through redirect(), whose message
+     * is printed as HTML.
+     */
+    public function test_layers_refused_names_are_escaped(): void {
+        $this->resetAfterTest();
+        $template = '<p><span style="font-size:26pt;">[[lastname]]</span></p><p>STATICCOURSE</p>';
+        [$confcheckin, $tickets] = $this->create_activity($template, [
+            // An entity payload: the generator strips tags from names, so a tag would prove nothing.
+            ['firstname' => 'Zed &amp; Co', 'lastname' => 'Wolfeschlegelsteinhausen-Bergerdorff'],
+            ['firstname' => 'Ann', 'lastname' => 'Lee'],
+            ['firstname' => 'Bo', 'lastname' => 'Ng'],
+        ]);
+
+        try {
+            pdf_generator::build_layer($confcheckin, $tickets, 'badge', 'blank');
+            $this->fail('The long name wraps and moves the static text');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('error:layersmove', $e->errorcode);
+            // Escaped once more, the entity prints as the text "&amp;", not as "&".
+            $this->assertStringContainsString('Zed &amp;amp; Co', $e->getMessage());
+        }
+    }
+
+    /**
      * The request carries one id, the cmid; tickets and the template are the ones of that
      * cmid's activity. A ticket of an activity in another course is skipped, and the other
      * activity's template is never used.

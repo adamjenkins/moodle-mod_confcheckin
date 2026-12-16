@@ -73,10 +73,14 @@ final class upgrade_test extends advanced_testcase {
             // The 2026121500 step's bleed: none for every template saved before it (the PDFs stay as they were).
             $this->assertSame(0, (int) $row->bleed, "Run $run");
         }
-        // The last step's savepoint is the version in version.php.
+        // The upgrade ran to its last step: past the version it started from, and not beyond
+        // version.php (a version bump with no schema change, such as 2026121600's capability risk
+        // flag, has no step of its own).
         $plugin = new \stdClass();
         require($CFG->dirroot . '/mod/confcheckin/version.php');
-        $this->assertSame((string) $plugin->version, get_config('mod_confcheckin', 'version'));
+        $reached = (int) get_config('mod_confcheckin', 'version');
+        $this->assertGreaterThan(2026120600, $reached);
+        $this->assertLessThanOrEqual((int) $plugin->version, $reached);
     }
 
     /**

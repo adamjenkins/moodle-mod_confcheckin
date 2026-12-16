@@ -57,6 +57,9 @@ class sponsor_form extends \moodleform {
         $mform->addHelpButton('tickettypeid', 'sponsortickettype', 'confcheckin');
 
         $mform->addElement('text', 'allowance', get_string('sponsorallowance', 'confcheckin'), ['size' => 6]);
+        // PARAM_RAW_TRIMMED, not PARAM_INT: an empty box means "no limit", which PARAM_INT would
+        // turn into 0 (none at all). validation() accepts only empty or digits, and sponsors.php
+        // stores null or (int).
         $mform->setType('allowance', PARAM_RAW_TRIMMED);
         $mform->addHelpButton('allowance', 'sponsorallowance', 'confcheckin');
 

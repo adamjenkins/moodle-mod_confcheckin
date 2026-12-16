@@ -94,6 +94,8 @@ $capabilities = [
     // allowed to students too: sponsor staff are usually enrolled as participants. Sponsor staff
     // see only the name of the person scanned and the result, never a list of attendees.
     'mod/confcheckin:grantsponsorticket' => [
+        // RISK_PERSONAL (preflight 7j, 2026-12-16): the result names the person scanned.
+        'riskbitmask'  => RISK_PERSONAL,
         'captype'      => 'write',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes'   => [

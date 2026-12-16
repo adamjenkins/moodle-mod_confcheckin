@@ -516,6 +516,8 @@ class provider implements
                     '',
                     'id, name'
                 );
+                // The sponsor who gave a guest ticket (confcheckin_ticket.sponsorid), by name.
+                $sponsornames = $DB->get_records_menu('confcheckin_sponsor', ['confcheckin' => $cm->instance], '', 'id, name');
                 $exportdata = [];
                 foreach ($tickets as $ticket) {
                     // When this ticket first admitted its holder (the scan log, 2026-12-15), or
@@ -538,6 +540,9 @@ class provider implements
                             : null,
                         'origin'       => $ticket->origin,
                         'note'         => $ticket->note,
+                        'sponsor'      => isset($sponsornames[$ticket->sponsorid ?? 0])
+                            ? format_string($sponsornames[$ticket->sponsorid], true, ['context' => $context])
+                            : null,
                         'qrtoken'      => $ticket->qrtoken,
                         'timecreated'  => \core_privacy\local\request\transform::datetime($ticket->timecreated),
                         'timemodified' => \core_privacy\local\request\transform::datetime($ticket->timemodified),

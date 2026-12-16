@@ -312,6 +312,8 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         // A sponsor's guest ticket keeps its sponsor and giver when they are in the restore.
         $data->sponsorid = empty($data->sponsorid) ? null : ($this->get_mappingid('confcheckin_sponsor', $data->sponsorid) ?: null);
         $data->grantedby = empty($data->grantedby) ? null : ($this->get_mappingid('user', $data->grantedby) ?: null);
+        // The door note as the scanner's web service cleans it: plain text, up to 255 characters.
+        $data->note = self::clean_line($data->note ?? '') ?: null;
 
         $newitemid = $DB->insert_record('confcheckin_ticket', $data);
         $this->set_mapping('confcheckin_ticket', $oldid, $newitemid);
@@ -334,7 +336,9 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         }
         $data->confcheckin = $this->get_new_parentid('confcheckin');
         $data->tickettypeid = $tickettypeid;
-        $data->allowance = ($data->allowance ?? '') === '' ? null : (int) $data->allowance;
+        // As sponsor_form: a plain-text name, and an allowance that is none or a whole number >= 0.
+        $data->name = self::clean_line($data->name ?? '');
+        $data->allowance = ($data->allowance ?? '') === '' ? null : max(0, (int) $data->allowance);
         $newitemid = $DB->insert_record('confcheckin_sponsor', $data);
         $this->set_mapping('confcheckin_sponsor', $oldid, $newitemid);
     }
@@ -355,6 +359,16 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         if ($sponsorid && $userid && !$DB->record_exists('confcheckin_sponsor_staff', $record)) {
             $DB->insert_record('confcheckin_sponsor_staff', (object) $record);
         }
+    }
+
+    /**
+     * A one-line name or note as the forms clean it: plain text, trimmed, up to 255 characters.
+     *
+     * @param string|null $text The text from the backup
+     * @return string
+     */
+    protected static function clean_line(?string $text): string {
+        return \core_text::substr(trim(clean_param((string) $text, PARAM_TEXT)), 0, 255);
     }
 
     /** @var stdClass[] Check-ins of a backup made before checkpoints, made scans in after_execute(). */
@@ -388,6 +402,7 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $data = (object) $data;
         $oldid = $data->id;
         $data->confcheckin = $this->get_new_parentid('confcheckin');
+        $data->name = self::clean_line($data->name ?? '');
         $data->mode = in_array($data->mode ?? '', \mod_confcheckin\local\checkpoint_service::MODES, true) ? $data->mode : 'once';
         $data->alltypes = empty($data->alltypes) ? 0 : 1;
         $data->countsforattendance = empty($data->countsforattendance) ? 0 : 1;
@@ -425,6 +440,10 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         global $DB;
 
         $data = (object) $data;
+        // Only the outcomes the scanner writes; anything else in a crafted backup is dropped.
+        if (!in_array($data->outcome ?? '', \mod_confcheckin\local\scan_service::OUTCOMES, true)) {
+            return;
+        }
         $data->confcheckin = $this->get_new_parentid('confcheckin');
         $data->checkpointid = $this->get_new_parentid('confcheckin_checkpoint');
         $data->userid = empty($data->userid) ? 0 : (int) $this->get_mappingid('user', $data->userid);

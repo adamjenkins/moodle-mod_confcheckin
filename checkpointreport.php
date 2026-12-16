@@ -72,10 +72,8 @@ if ($download !== '') {
         $filename,
         $download,
         $columns,
-        new ArrayIterator(array_map(
-            fn(array $row): array => array_map(fn(string $column) => $row['cells'][$column] ?? '', array_keys($columns)),
-            $rows
-        ))
+        new ArrayIterator($rows),
+        fn(array $row, bool $supportshtml): array => checkpoint_report::download_record($row, $columns, $supportshtml)
     );
     exit;
 }

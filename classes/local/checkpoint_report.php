@@ -291,6 +291,26 @@ class checkpoint_report {
     }
 
     /**
+     * One report row as a download record: its cells in the columns' order, each escaped when the
+     * chosen format prints cells as HTML (core's HTML and PDF formats do; the cells hold plain
+     * text such as names and door notes, and a tag in one would otherwise be markup there, an
+     * image fetched by the server in the PDF).
+     *
+     * @param array $row A row from rows()
+     * @param array $columns The columns, as columns()
+     * @param bool $supportshtml Whether the format prints cells as HTML
+     * @return string[]
+     */
+    public static function download_record(array $row, array $columns, bool $supportshtml): array {
+        $record = [];
+        foreach (array_keys($columns) as $column) {
+            $cell = (string) ($row['cells'][$column] ?? '');
+            $record[] = $supportshtml ? s($cell) : $cell;
+        }
+        return $record;
+    }
+
+    /**
      * A stored name as plain text.
      *
      * @param string $text The stored text

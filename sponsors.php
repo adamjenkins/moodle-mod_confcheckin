@@ -73,15 +73,9 @@ if ($deleteid) {
 }
 
 if ($undoid) {
-    // An organiser takes back a guest ticket at any time: bound to this activity and a sponsor.
-    $ticket = $DB->get_record_select(
-        'confcheckin_ticket',
-        'id = ? AND confcheckin = ? AND sponsorid IS NOT NULL',
-        [$undoid, $confcheckinid]
-    );
-    if (!$ticket) {
-        throw new \moodle_exception('error:invalidticket', 'confcheckin');
-    }
+    // An organiser takes back a guest ticket at any time: bound to this activity, a sponsor and
+    // the organiser's groups.
+    $ticket = sponsor_grant::guest_ticket_for_organiser($cm, $context, $confcheckinid, $undoid, (int) $USER->id);
     $holder = core_user::get_user((int) $ticket->userid, '*', MUST_EXIST);
     if (!$confirm) {
         echo $OUTPUT->header();
@@ -102,10 +96,7 @@ $tickettypeoptions = array_map(
     fn($type) => format_string($type->name, true, ['context' => $context]),
     $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckinid], 'sortorder, id')
 );
-$staffoptions = array_map(
-    fn($user) => fullname($user),
-    get_enrolled_users(context_course::instance($course->id), '', 0, 'u.*', 'u.lastname, u.firstname')
-);
+$staffoptions = sponsor_grant::staff_options((int) $course->id);
 
 $editsponsor = $editid ? sponsor_grant::get_in_instance($confcheckinid, $editid) : null;
 $form = new sponsor_form(

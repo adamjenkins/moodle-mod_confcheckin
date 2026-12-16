@@ -136,6 +136,33 @@ class pass_service {
     }
 
     /**
+     * The pass a manager may reissue from the check-in report: this person's in this activity,
+     * and only for a holder in the manager's groups.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \context_module $context The activity context, where the caller checked the capability
+     * @param int $confcheckinid The activity
+     * @param int $userid The user id from the request
+     * @param int $by The manager
+     * @return \stdClass The pass
+     * @throws \moodle_exception error:invalidticket for anyone else
+     */
+    public static function get_for_reissue(
+        $cm,
+        \context_module $context,
+        int $confcheckinid,
+        int $userid,
+        int $by
+    ): \stdClass {
+        global $DB;
+        $pass = $DB->get_record('confcheckin_pass', ['confcheckin' => $confcheckinid, 'userid' => $userid]);
+        if (!$pass || !instance_helper::can_access_holder($cm, $context, (int) $pass->userid, $by)) {
+            throw new \moodle_exception('error:invalidticket', 'confcheckin');
+        }
+        return $pass;
+    }
+
+    /**
      * Makes a pass, with a fresh token, for every ticket holder of the activity who has none:
      * after a restore, whose backup never carries tokens (owner, 2026-12-15: "after copying a
      * course, QR codes are both made fresh, so the badges must be reprinted").

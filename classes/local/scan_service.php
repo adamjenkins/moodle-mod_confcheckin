@@ -48,6 +48,9 @@ class scan_service {
     /** @var string[] Outcomes that mean the person came in. */
     public const ENTERED = ['admitted', 'walkin'];
 
+    /** @var string[] Every outcome a scan row can have (confcheckin_scan.outcome). */
+    public const OUTCOMES = ['admitted', 'repeat', 'noticket', 'walkin', 'unknown', 'wrongevent'];
+
     /**
      * The scan day, YYYYMMDD in the site's time zone, for daily checkpoints.
      *
@@ -329,6 +332,17 @@ class scan_service {
             throw new \moodle_exception('error:invalidtickettype', 'confcheckin');
         }
         $pass = self::holder_pass($cm, $confcheckin, $token, $by);
+        // A door ticket is for someone the scan turned away. Already in here, or already holding a
+        // ticket that admits here (a second phone, a repeated request): the normal scan result,
+        // and no second ticket taking a place.
+        if (self::earlier_entry($checkpoint, (int) $pass->userid, time())) {
+            return self::scan($cm, $confcheckin, $checkpointid, $token, $by);
+        }
+        foreach (self::tickets_of((int) $confcheckin->id, (int) $pass->userid) as $held) {
+            if (checkpoint_service::admits($checkpoint, (int) $held->tickettypeid)) {
+                return self::scan($cm, $confcheckin, $checkpointid, $token, $by);
+            }
+        }
         $note = \core_text::substr(trim(clean_param($note, PARAM_TEXT)), 0, 255);
         $ticket = ticket_service::issue_special_ticket(
             (int) $confcheckin->id,

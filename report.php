@@ -111,10 +111,7 @@ if ($toggleticketid) {
 if ($reissueuserid) {
     require_capability('mod/confcheckin:managetickettypes', $context);
     // Bound to this instance: the pass of this user in THIS activity, and in the viewer's groups.
-    $pass = $DB->get_record('confcheckin_pass', ['confcheckin' => $confcheckin->id, 'userid' => $reissueuserid]);
-    if (!$pass || !instance_helper::can_access_holder($cm, $context, (int) $pass->userid, (int) $USER->id)) {
-        throw new \moodle_exception('error:invalidticket', 'confcheckin');
-    }
+    $pass = pass_service::get_for_reissue($cm, $context, (int) $confcheckin->id, $reissueuserid, (int) $USER->id);
     $holder = core_user::get_user((int) $pass->userid, '*', MUST_EXIST);
     if (!$confirm) {
         echo $OUTPUT->header();

@@ -187,6 +187,29 @@ final class pass_service_test extends advanced_testcase {
     }
 
     /**
+     * The pass the check-in report reissues is bound to the activity: a user id whose pass is in
+     * another course's activity (cross-course id) is refused.
+     */
+    public function test_reissue_is_bound_to_the_activity(): void {
+        $this->resetAfterTest();
+
+        [$confcheckin, $participant] = $this->create_activity();
+        [$other, $otherparticipant] = $this->create_activity();
+        $cm = get_coursemodule_from_instance('confcheckin', $confcheckin->id);
+        $context = \context_module::instance($cm->id);
+        $ours = $this->getDataGenerator()->create_user();
+        $theirs = $this->getDataGenerator()->create_user();
+        ticket_service::issue_free_ticket((int) $confcheckin->id, $participant, (int) $ours->id);
+        ticket_service::issue_free_ticket((int) $other->id, $otherparticipant, (int) $theirs->id);
+        $admin = (int) get_admin()->id;
+
+        $pass = pass_service::get_for_reissue($cm, $context, (int) $confcheckin->id, (int) $ours->id, $admin);
+        $this->assertSame((int) $ours->id, (int) $pass->userid);
+        $this->expectExceptionMessage(get_string('error:invalidticket', 'confcheckin'));
+        pass_service::get_for_reissue($cm, $context, (int) $confcheckin->id, (int) $theirs->id, $admin);
+    }
+
+    /**
      * Deleting the activity, and a course reset of its tickets, delete the passes too.
      */
     public function test_passes_go_with_the_activity_and_a_reset(): void {

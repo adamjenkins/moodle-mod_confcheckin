@@ -427,6 +427,38 @@ final class scan_service_test extends advanced_testcase {
     }
 
     /**
+     * A door ticket is not issued to someone already in, or already holding a ticket that admits
+     * there (a second phone, a repeated request): they get the normal scan result and keep the
+     * tickets they have, so no extra place is taken.
+     */
+    public function test_door_ticket_is_not_issued_twice(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_activity();
+        $id = (int) $f->confcheckin->id;
+        $admin = (int) get_admin()->id;
+        $receptionid = (int) $f->receptionpoint->id;
+        $user = $this->getDataGenerator()->create_user();
+        ticket_service::issue_free_ticket($id, $f->participant, (int) $user->id);
+        $token = pass_service::get_token($id, (int) $user->id);
+
+        $first = scan_service::issue_door_ticket($f->cm, $f->confcheckin, $receptionid, $token, $f->reception, '', $admin);
+        $second = scan_service::issue_door_ticket($f->cm, $f->confcheckin, $receptionid, $token, $f->reception, '', $admin);
+        $this->assertSame('green', $first['colour']);
+        $this->assertSame('amber', $second['colour']);
+        $this->assertSame(1, $DB->count_records('confcheckin_ticket', ['userid' => $user->id, 'tickettypeid' => $f->reception]));
+        $this->assertSame(1, $DB->count_records('confcheckin_scan', ['userid' => $user->id, 'outcome' => 'admitted']));
+
+        // Holding a ticket that admits, not yet scanned: admitted with it, no door ticket.
+        $holder = $this->getDataGenerator()->create_user();
+        ticket_service::issue_free_ticket($id, $f->reception, (int) $holder->id);
+        $token = pass_service::get_token($id, (int) $holder->id);
+        $result = scan_service::issue_door_ticket($f->cm, $f->confcheckin, $receptionid, $token, $f->reception, '', $admin);
+        $this->assertSame('green', $result['colour']);
+        $this->assertSame(0, $DB->count_records('confcheckin_ticket', ['userid' => $holder->id, 'origin' => 'door']));
+    }
+
+    /**
      * Walk-ins and door tickets need mod/confcheckin:admitwalkin.
      */
     public function test_walkin_and_door_ticket_need_the_capability(): void {

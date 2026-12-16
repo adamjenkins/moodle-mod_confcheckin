@@ -88,6 +88,51 @@ class sponsor_grant {
     }
 
     /**
+     * A guest ticket an organiser may take back on the Sponsors page: of this activity, given by a
+     * sponsor, and held by someone in the organiser's groups (the rule the page's list applies).
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param \context_module $context The activity context, where the caller checked the capability
+     * @param int $confcheckinid The activity
+     * @param int $ticketid The ticket id from the request
+     * @param int $by The organiser
+     * @return \stdClass The ticket
+     * @throws \moodle_exception error:invalidticket for any other ticket
+     */
+    public static function guest_ticket_for_organiser(
+        $cm,
+        \context_module $context,
+        int $confcheckinid,
+        int $ticketid,
+        int $by
+    ): \stdClass {
+        global $DB;
+        $ticket = $DB->get_record_select(
+            'confcheckin_ticket',
+            'id = ? AND confcheckin = ? AND sponsorid IS NOT NULL',
+            [$ticketid, $confcheckinid]
+        );
+        if (!$ticket || !instance_helper::can_access_holder($cm, $context, (int) $ticket->userid, $by)) {
+            throw new \moodle_exception('error:invalidticket', 'confcheckin');
+        }
+        return $ticket;
+    }
+
+    /**
+     * The people who can be put on a sponsor's staff: the course's enrolled users, by name, each
+     * escaped for the form's autocomplete (formslib prints option texts as HTML).
+     *
+     * @param int $courseid The course
+     * @return string[] userid => escaped full name
+     */
+    public static function staff_options(int $courseid): array {
+        return array_map(
+            fn($user) => s(fullname($user)),
+            get_enrolled_users(\context_course::instance($courseid), '', 0, 'u.*', 'u.lastname, u.firstname')
+        );
+    }
+
+    /**
      * Gives the sponsor's guest ticket to the person whose pass was scanned.
      *
      * @param \cm_info|\stdClass $cm The activity's course module
@@ -111,26 +156,26 @@ class sponsor_grant {
         $name = $user ? fullname($user) : '';
         $typename = format_string($tickettype->name, true, ['context' => $context, 'escape' => false]);
 
-        $existing = self::guest_ticket($sponsor, (int) $pass->userid);
-        if ($existing) {
-            return self::result(
-                'already',
-                get_string('sponsor:already', 'confcheckin', $typename),
-                $name,
-                '',
-                self::may_undo($context, $existing, $by)
-            );
-        }
-        if ($DB->record_exists('confcheckin_ticket', ['tickettypeid' => $tickettype->id, 'userid' => $pass->userid])) {
-            return self::result('hasticket', get_string('sponsor:hasticket', 'confcheckin', $typename), $name);
-        }
-
-        // One grant at a time per sponsor, so the allowance cannot be overrun by two phones.
+        // One grant at a time per sponsor, and every check made under the lock, so two phones
+        // scanning the same guest give one ticket and cannot overrun the allowance.
         $lock = \core\lock\lock_config::get_lock_factory('mod_confcheckin')->get_lock('sponsor_' . $sponsor->id, 10);
         if (!$lock) {
             throw new \moodle_exception('error:sponsorbusy', 'confcheckin');
         }
         try {
+            $existing = self::guest_ticket($sponsor, (int) $pass->userid);
+            if ($existing) {
+                return self::result(
+                    'already',
+                    get_string('sponsor:already', 'confcheckin', $typename),
+                    $name,
+                    '',
+                    self::may_undo($context, $existing, $by)
+                );
+            }
+            if ($DB->record_exists('confcheckin_ticket', ['tickettypeid' => $tickettype->id, 'userid' => $pass->userid])) {
+                return self::result('hasticket', get_string('sponsor:hasticket', 'confcheckin', $typename), $name);
+            }
             $given = $DB->count_records('confcheckin_ticket', ['sponsorid' => $sponsor->id]);
             if ($sponsor->allowance !== null && $given >= (int) $sponsor->allowance) {
                 return self::result('allowanceused', get_string('sponsor:allowanceused', 'confcheckin'), $name);

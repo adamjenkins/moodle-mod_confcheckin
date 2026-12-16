@@ -177,6 +177,45 @@ final class provider_test extends advanced_testcase {
     }
 
     /**
+     * A guest's export names the sponsor who gave their guest ticket (confcheckin_ticket.sponsorid,
+     * declared in get_metadata()); deleting the guest's data removes that ticket.
+     */
+    public function test_guest_ticket_export_names_the_sponsor(): void {
+        $this->resetAfterTest();
+        global $DB;
+
+        [$context, $confcheckin, $attendee, $staff] = $this->create_checked_in_fixture();
+        $guesttype = (int) $DB->insert_record('confcheckin_tickettype', (object) [
+            'confcheckin' => $confcheckin->id, 'name' => 'Guest', 'price' => '0.00', 'currency' => 'JPY',
+            'sortorder' => 1, 'visible' => 0, 'soldcount' => 0, 'timecreated' => time(), 'timemodified' => time(),
+        ]);
+        $sponsorid = (int) $DB->insert_record('confcheckin_sponsor', (object) [
+            'confcheckin' => $confcheckin->id, 'name' => 'Acme', 'tickettypeid' => $guesttype,
+            'allowance' => null, 'timecreated' => time(), 'timemodified' => time(),
+        ]);
+        ticket_service::issue_special_ticket(
+            (int) $confcheckin->id,
+            $guesttype,
+            (int) $attendee->id,
+            'sponsor',
+            ['sponsorid' => $sponsorid, 'grantedby' => (int) $staff->id]
+        );
+
+        provider::export_user_data(new approved_contextlist($attendee, 'mod_confcheckin', [$context->id]));
+        $data = writer::with_context($context)->get_data([get_string('privacy:metadata:confcheckin_ticket', 'confcheckin')]);
+        $sponsors = [];
+        foreach ($data->tickets as $ticket) {
+            $sponsors[$ticket->tickettype] = property_exists($ticket, 'sponsor') ? $ticket->sponsor : 'missing';
+        }
+        writer::reset();
+        $this->assertSame('Acme', $sponsors['Guest']);
+        $this->assertNull($sponsors['Test ticket']);
+
+        provider::delete_data_for_user(new approved_contextlist($attendee, 'mod_confcheckin', [$context->id]));
+        $this->assertSame(0, $DB->count_records('confcheckin_ticket', ['userid' => $attendee->id]));
+    }
+
+    /**
      * delete_data_for_user() for the ATTENDEE removes their own ticket and its
      * check-in row entirely.
      */

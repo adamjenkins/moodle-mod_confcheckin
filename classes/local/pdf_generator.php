@@ -480,7 +480,12 @@ class pdf_generator {
         }
         if ($moved) {
             $shown = array_slice($moved, 0, 10);
-            $a = (object) ['names' => implode(', ', $shown), 'count' => count($moved), 'more' => count($moved) - count($shown)];
+            // Escaped: the message is shown through redirect(), which prints it as HTML.
+            $a = (object) [
+                'names' => implode(', ', array_map('s', $shown)),
+                'count' => count($moved),
+                'more'  => count($moved) - count($shown),
+            ];
             throw new \moodle_exception($a->more ? 'error:layersmovemore' : 'error:layersmove', 'confcheckin', '', $a);
         }
 

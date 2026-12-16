@@ -198,4 +198,75 @@ final class sponsor_grant_test extends advanced_testcase {
         $this->assertSame(['wrongevent', 'red', ''], [$result['outcome'], $result['colour'], $result['name']]);
         $this->assertSame(0, $DB->count_records('confcheckin_ticket'));
     }
+
+    /**
+     * The organiser's undo on the Sponsors page takes only a guest ticket of this activity, given
+     * by a sponsor, held by someone in the organiser's groups: a ticket of another course, a ticket
+     * no sponsor gave, and (in separate groups, without accessallgroups) a guest outside the
+     * organiser's groups are refused.
+     */
+    public function test_organiser_undo_is_bound_to_the_activity_and_groups(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_fixture();
+        $g = $this->create_fixture();
+        $context = \context_module::instance($f->cm->id);
+        $organiser = (int) $f->organiser->id;
+        $this->grant($f, (int) $f->guest->id, (int) $f->staff->id);
+        $this->grant($g, (int) $g->guest->id, (int) $g->staff->id);
+        $ours = $DB->get_record('confcheckin_ticket', ['confcheckin' => $f->confcheckin->id, 'userid' => $f->guest->id]);
+        $theirs = $DB->get_record('confcheckin_ticket', ['confcheckin' => $g->confcheckin->id, 'userid' => $g->guest->id]);
+        $plain = ticket_service::issue_free_ticket((int) $f->confcheckin->id, $f->guesttype, (int) $f->other->id);
+
+        $id = (int) $f->confcheckin->id;
+        $ticket = sponsor_grant::guest_ticket_for_organiser($f->cm, $context, $id, (int) $ours->id, $organiser);
+        $this->assertSame((int) $ours->id, (int) $ticket->id);
+        foreach ([(int) $theirs->id, (int) $plain->id] as $ticketid) {
+            try {
+                sponsor_grant::guest_ticket_for_organiser($f->cm, $context, $id, $ticketid, $organiser);
+                $this->fail("Ticket $ticketid was accepted.");
+            } catch (\moodle_exception $e) {
+                $this->assertSame('error:invalidticket', $e->errorcode);
+            }
+        }
+
+        // Separate groups: an organiser limited to their own group cannot undo a guest outside it.
+        $DB->set_field('course_modules', 'groupmode', SEPARATEGROUPS, ['id' => $f->cm->id]);
+        $cm = get_coursemodule_from_id('confcheckin', $f->cm->id);
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher']);
+        assign_capability('moodle/site:accessallgroups', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertFalse(has_capability('moodle/site:accessallgroups', $context, $organiser));
+        $g1 = $this->getDataGenerator()->create_group(['courseid' => $f->course->id]);
+        $g2 = $this->getDataGenerator()->create_group(['courseid' => $f->course->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $g1->id, 'userid' => $f->guest->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $g2->id, 'userid' => $organiser]);
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('error:invalidticket', 'confcheckin'));
+        sponsor_grant::guest_ticket_for_organiser($cm, $context, $id, (int) $ours->id, $organiser);
+    }
+
+    /**
+     * The Sponsors page's staff picker escapes names: formslib prints autocomplete option texts
+     * as HTML.
+     */
+    public function test_staff_options_are_escaped(): void {
+        $this->resetAfterTest();
+        $f = $this->create_fixture();
+        $user = $this->getDataGenerator()->create_and_enrol($f->course, 'student', [
+            'firstname' => 'Theo &amp; Co',
+            'lastname'  => 'Zed',
+        ]);
+        $options = sponsor_grant::staff_options((int) $f->course->id);
+        // An entity payload (the generator strips tags from names): escaped, it prints as "&amp;".
+        $this->assertSame('Theo &amp;amp; Co Zed', $options[$user->id]);
+    }
+
+    /**
+     * mod/confcheckin:grantsponsorticket is flagged RISK_PERSONAL: the result names the person.
+     */
+    public function test_grant_capability_is_flagged_personal(): void {
+        $info = get_capability_info('mod/confcheckin:grantsponsorticket');
+        $this->assertSame(RISK_PERSONAL, (int) $info->riskbitmask & RISK_PERSONAL);
+    }
 }

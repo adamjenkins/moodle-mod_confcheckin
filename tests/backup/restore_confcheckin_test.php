@@ -550,6 +550,62 @@ final class restore_confcheckin_test extends \restore_date_testcase {
     }
 
     /**
+     * A crafted backup's checkpoint name, sponsor name and allowance, door note and scan outcome
+     * are cleaned as the forms and the scanner clean them (preflight 3a, 2026-12-16): plain text,
+     * an allowance of none or at least 0, and only the outcomes the scanner writes.
+     */
+    public function test_restore_cleans_checkpoint_sponsor_and_scan_fields(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $now = time();
+        $id = (int) $confcheckin->id;
+        $hostile = 'Gala<script>alert(1)</script> <b>dinner</b>';
+        $tickettypeid = (int) $DB->insert_record('confcheckin_tickettype', (object) [
+            'confcheckin' => $id, 'name' => 'Guest', 'price' => '0.00', 'currency' => 'JPY',
+            'sortorder' => 0, 'visible' => 0, 'soldcount' => 0, 'timecreated' => $now, 'timemodified' => $now,
+        ]);
+        $DB->insert_record('confcheckin_sponsor', (object) [
+            'confcheckin' => $id, 'name' => $hostile, 'tickettypeid' => $tickettypeid,
+            'allowance' => -3, 'timecreated' => $now, 'timemodified' => $now,
+        ]);
+        $checkpointid = (int) $DB->insert_record('confcheckin_checkpoint', (object) [
+            'confcheckin' => $id, 'name' => $hostile, 'mode' => 'once', 'alltypes' => 1,
+            'countsforattendance' => 0, 'sortorder' => 9, 'timecreated' => $now, 'timemodified' => $now,
+        ]);
+        $guest = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $ticket = \mod_confcheckin\local\ticket_service::issue_special_ticket(
+            $id,
+            $tickettypeid,
+            (int) $guest->id,
+            'door',
+            ['note' => '<img src="http://example.invalid/x.png">Paid cash']
+        );
+        foreach (['admitted', 'bogus<b>'] as $outcome) {
+            $DB->insert_record('confcheckin_scan', (object) [
+                'confcheckin' => $id, 'checkpointid' => $checkpointid, 'userid' => $guest->id,
+                'ticketid' => $ticket->id, 'scannedby' => get_admin()->id, 'outcome' => $outcome,
+                'day' => 0, 'timecreated' => $now,
+            ]);
+        }
+
+        $newcourseid = $this->backup_and_restore($course);
+        $newid = (int) $DB->get_field('confcheckin', 'id', ['course' => $newcourseid], MUST_EXIST);
+        $sponsor = $DB->get_record('confcheckin_sponsor', ['confcheckin' => $newid], '*', MUST_EXIST);
+        $this->assertSame([clean_param($hostile, PARAM_TEXT), 0], [$sponsor->name, (int) $sponsor->allowance]);
+        $checkpoint = $DB->get_record('confcheckin_checkpoint', ['confcheckin' => $newid, 'sortorder' => 9], '*', MUST_EXIST);
+        $this->assertSame(clean_param($hostile, PARAM_TEXT), $checkpoint->name);
+        $note = $DB->get_field('confcheckin_ticket', 'note', ['confcheckin' => $newid, 'userid' => $guest->id], MUST_EXIST);
+        $this->assertStringNotContainsString('<img', $note);
+        $this->assertSame(['admitted'], array_values($DB->get_fieldset_select(
+            'confcheckin_scan',
+            'outcome',
+            'confcheckin = ? AND checkpointid = ?',
+            [$newid, $checkpoint->id]
+        )));
+    }
+
+    /**
      * A template's page size and margin survive backup and restore (2026-12-14).
      */
     public function test_template_page_size_is_restored(): void {

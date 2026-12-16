@@ -30,12 +30,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(checkpoint_report::class)]
 final class checkpoint_report_test extends advanced_testcase {
     /**
-     * A reception checkpoint with Ada (reception ticket, came in), Bob (reception ticket, not
-     * yet), Cy (turned away, then let in as a walk-in) and an unknown code.
+     * An activity with a Reception ticket type and a Reception checkpoint admitting it once.
+     *
+     * @return array [confcheckin, cm, its id, the ticket type id, the checkpoint]
      */
-    public function test_three_tabs(): void {
+    private function create_reception(): array {
         global $DB;
-        $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course(['summary' => '']);
         $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
         $cm = get_coursemodule_from_instance('confcheckin', $confcheckin->id);
@@ -47,6 +47,16 @@ final class checkpoint_report_test extends advanced_testcase {
         $checkpoint = checkpoint_service::save($id, (object) [
             'name' => 'Reception', 'mode' => 'once', 'alltypes' => 0, 'countsforattendance' => 0,
         ], [$typeid]);
+        return [$confcheckin, $cm, $id, $typeid, $checkpoint];
+    }
+
+    /**
+     * A reception checkpoint with Ada (reception ticket, came in), Bob (reception ticket, not
+     * yet), Cy (turned away, then let in as a walk-in) and an unknown code.
+     */
+    public function test_three_tabs(): void {
+        $this->resetAfterTest();
+        [$confcheckin, $cm, $id, $typeid, $checkpoint] = $this->create_reception();
         $admin = (int) get_admin()->id;
         $users = [];
         foreach (['Ada', 'Bob', 'Cy'] as $name) {
@@ -80,6 +90,36 @@ final class checkpoint_report_test extends advanced_testcase {
         $this->assertSame(['Cy Test', '(not recognised)'], array_column($away, 'fullname'));
         $this->assertSame(['No ticket that admits here', 'Badge not recognised'], array_column($away, 'reason'));
         $this->assertSame(['Yes', '-'], array_column($away, 'latercame'));
+    }
+
+    /**
+     * The download escapes its plain-text cells for a format that prints them as HTML (core's
+     * HTML and PDF formats), so a door note or a name with a tag is text there, not markup or an
+     * image the server fetches; CSV and spreadsheets get the text unchanged.
+     */
+    public function test_download_escapes_cells_for_html_formats(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$confcheckin, $cm, $id, $typeid, $checkpoint] = $this->create_reception();
+        $admin = (int) get_admin()->id;
+        $user = $this->getDataGenerator()->create_user(['firstname' => 'Theo &amp; Co', 'lastname' => 'Test']);
+        pass_service::ensure($id, (int) $user->id);
+        $token = pass_service::get_token($id, (int) $user->id);
+        $DB->insert_record('confcheckin_ticket', (object) [
+            'confcheckin' => $id, 'tickettypeid' => $typeid, 'userid' => $user->id, 'origin' => 'door',
+            'note' => '<img src="http://example.invalid/x.png">', 'qrtoken' => str_repeat('ab', 32),
+            'timecreated' => time(), 'timemodified' => time(),
+        ]);
+        scan_service::scan($cm, $confcheckin, (int) $checkpoint->id, $token, $admin);
+
+        $columns = checkpoint_report::columns('admitted');
+        $rows = (new checkpoint_report($cm, $checkpoint, $admin))->rows('admitted');
+        $this->assertCount(1, $rows);
+        $html = implode("\n", checkpoint_report::download_record($rows[0], $columns, true));
+        $plain = implode("\n", checkpoint_report::download_record($rows[0], $columns, false));
+        $this->assertStringNotContainsString('<img', $html);
+        $this->assertStringContainsString('&lt;img src=&quot;http://example.invalid/x.png&quot;&gt;', $html);
+        $this->assertStringContainsString('<img src="http://example.invalid/x.png">', $plain);
     }
 
     /**
