@@ -2,18 +2,23 @@
 
 ## [Unreleased]
 
-`$plugin->version` 2026120600 -> 2026121504 (schema changes: three columns on
+## [0.2.0] - 2026-12-16
+
+`$plugin->version` 2026120600 -> 2026121600 (schema changes: three columns on
 `confcheckin_template`; the new tables `confcheckin_pass`, `confcheckin_checkpoint`,
 `confcheckin_checkpoint_type`, `confcheckin_scan`, `confcheckin_sponsor` and
 `confcheckin_sponsor_staff`; `confcheckin.walkincertificate`, `confcheckin_ticket.note`,
-`.sponsorid` and `.grantedby`); `release` stays 0.1.7. For the MoodleMoot Japan 2027 badges (owner,
-2026-12-14: "the badges are going to be Japanese postcard style size. That means 100
-millimeters wide by 150 millimeters tall ... Affiliation on the badge would definitely be a
-plus ... Bold would probably be better ... Definitely need the ability to print all the badges
-at once").
+`.sponsorid` and `.grantedby`; the risk flag of `mod/confcheckin:grantsponsorticket`). For the
+MoodleMoot Japan 2027 badges (owner, 2026-12-14: "the badges are going to be Japanese postcard
+style size. That means 100 millimeters wide by 150 millimeters tall ... Affiliation on the badge
+would definitely be a plus ... Bold would probably be better ... Definitely need the ability to
+print all the badges at once"). No reported issues or pull requests went into this release.
 
 ### Added
 
+- Moodle Plugins directory release workflow (`.github/workflows/moodle-release.yml`): pushing a
+  `v*` tag publishes that release to the Plugins directory. It needs the repository secret
+  `MOODLE_MARKETPLACE_TOKEN`.
 - One pass per person per check-in activity (`confcheckin_pass`; owner, 2026-12-15: "one QR
   code ... associated with that user for that conference ... and that gets them in
   everywhere"). `[[qrcode]]`, `[[qrcodesmall]]` and `[[qrtoken]]` print the holder's pass, the
@@ -165,6 +170,46 @@ at once").
   the full badge and the details print layer match.
 
 ### Fixed
+
+- Release pre-flight (2026-12-16, `2026-12-16-release-preflight-0.2.0.md` in the project notes),
+  each with a test that failed on the unfixed code:
+  - A door ticket could be issued to someone already in at the checkpoint, or already holding a
+    ticket that admits there (a second phone, a repeated request), taking an extra place. They
+    now get the normal scan result and no ticket
+    (`scan_service_test::test_door_ticket_is_not_issued_twice`).
+  - The organiser's undo on the Sponsors page did not apply the group rule its own list applies:
+    in separate groups an organiser without "Access all groups" could take back the guest ticket
+    of someone outside their groups (`sponsor_grant::guest_ticket_for_organiser()`;
+    `sponsor_grant_test::test_organiser_undo_is_bound_to_the_activity_and_groups`).
+  - The Sponsors page's staff picker printed names unescaped (formslib prints option texts as
+    HTML) (`sponsor_grant::staff_options()`; `sponsor_grant_test::test_staff_options_are_escaped`).
+  - The checkpoint report's download printed names and door notes as HTML in the HTML and PDF
+    formats, where a tag in a note was markup and, in the PDF, an image the server fetched; the
+    cells are now escaped for those formats (`checkpoint_report::download_record()`;
+    `checkpoint_report_test::test_download_escapes_cells_for_html_formats`).
+  - The print-layer error ("these badges move the static art") put holders' names into a
+    redirect message unescaped (`print_layers_test::test_layers_refused_names_are_escaped`).
+  - Restore wrote a backup's checkpoint and sponsor names, door notes, sponsor allowance and scan
+    outcomes as stored; they are now cleaned as the forms and the scanner clean them, and a scan
+    with an outcome the scanner never writes is dropped
+    (`restore_confcheckin_test::test_restore_cleans_checkpoint_sponsor_and_scan_fields`).
+  - A guest's privacy export did not name the sponsor who gave their guest ticket
+    (`provider_test::test_guest_ticket_export_names_the_sponsor`).
+  - `mod/confcheckin:grantsponsorticket` had no risk flag although its result names the person
+    scanned; it is now `RISK_PERSONAL`
+    (`sponsor_grant_test::test_grant_capability_is_flagged_personal`).
+- Two sponsor staff phones scanning the same guest at once could each give a guest ticket: the
+  "already given" and "already holds that type" checks ran before the sponsor's lock was taken.
+  Every check now runs under the lock. No test: PHPUnit runs one request at a time, so the race
+  cannot be reproduced there; the sequential cases are covered by `sponsor_grant_test`.
+- `checkpoint_service::save()` checked a checkpoint id of another activity inside its
+  transaction, so refusing one rolled a transaction back; under PHPUnit on PostgreSQL that made
+  the test's next write fail ("Transactions already disposed"). The id is now bound before the
+  transaction opens, as `delete()` already did. Reproduced first on PostgreSQL 17.
+- The Behat feature still expected the 100 × 150 mm postcard as a new badge template's page size.
+- The cross-course binding of the check-in report's "Reissue pass" is now in
+  `pass_service::get_for_reissue()`, with its own test
+  (`pass_service_test::test_reissue_is_bound_to_the_activity`).
 
 - Restore left the ticket type ids in a template's `[[ticket_symbol_<id>]]` placeholders
   pointing at the original activity's ticket types, so after a backup and restore the badge
