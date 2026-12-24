@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <libraries>
   <library>
-    <location>thirdparty/jsQR/jsQR.js</location>
+    <location>thirdparty/jsQR</location>
     <name>jsQR</name>
     <description>A pure JavaScript QR code reading library used as the camera-scan decode fallback for browsers without the native BarcodeDetector API.</description>
     <version>1.4.0</version>
