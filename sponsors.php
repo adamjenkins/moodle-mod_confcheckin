@@ -80,7 +80,12 @@ if ($undoid) {
     if (!$confirm) {
         echo $OUTPUT->header();
         echo $OUTPUT->confirm(
-            get_string('sponsor:undoconfirm', 'confcheckin', s(fullname($holder))),
+            get_string(
+                // Undoing deletes the guest's entry with the ticket: say so when they are in.
+                sponsor_grant::let_in_with((int) $ticket->id) ? 'sponsor:undoconfirmin' : 'sponsor:undoconfirm',
+                'confcheckin',
+                s(fullname($holder))
+            ),
             new moodle_url($pageurl, ['undo' => $ticket->id, 'confirm' => 1, 'sesskey' => sesskey()]),
             $pageurl
         );

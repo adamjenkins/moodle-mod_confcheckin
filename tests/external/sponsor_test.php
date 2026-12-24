@@ -189,4 +189,34 @@ final class sponsor_test extends advanced_testcase {
         }
         return false;
     }
+
+    /**
+     * Once the guest is in, the undo web service refuses the sponsor's staff, and warns an
+     * organiser before it undoes (owner, 2026-12-24).
+     */
+    public function test_undo_once_the_guest_is_in(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_fixture();
+        $organiser = $this->getDataGenerator()->create_and_enrol($f->course, 'editingteacher');
+        $cmid = (int) $f->cm->id;
+        $undo = fn(bool ...$confirmed): string => \core_external\external_api::clean_returnvalue(
+            sponsor_undo_ticket::execute_returns(),
+            sponsor_undo_ticket::execute($cmid, $f->sponsor, $f->token, ...$confirmed)
+        )['outcome'];
+
+        $this->setUser($f->staff);
+        sponsor_grant_ticket::execute($cmid, $f->sponsor, $f->token);
+        $checkpoints = checkpoint_service::get_checkpoints((int) $f->confcheckin->id);
+        $this->setUser($organiser);
+        $this->assertSame('admitted', scan::execute($cmid, (int) reset($checkpoints)->id, $f->token)['outcome']);
+
+        $this->setUser($f->staff);
+        $this->assertSame('alreadyin', $undo());
+        $this->setUser($organiser);
+        $this->assertSame('confirmundo', $undo());
+        $this->assertTrue($DB->record_exists('confcheckin_ticket', ['userid' => $f->guest->id]));
+        $this->assertSame('undone', $undo(true));
+        $this->assertFalse($DB->record_exists('confcheckin_ticket', ['userid' => $f->guest->id]));
+    }
 }

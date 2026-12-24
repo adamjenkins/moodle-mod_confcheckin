@@ -137,6 +137,7 @@ final class confcheckin_test extends advanced_testcase {
 
         $this->assertTrue(confcheckin_supports(FEATURE_MOD_INTRO));
         $this->assertTrue(confcheckin_supports(FEATURE_BACKUP_MOODLE2));
+        $this->assertTrue(confcheckin_supports(FEATURE_GROUPS));
         $this->assertNull(confcheckin_supports('some_unknown_feature'));
     }
 
@@ -191,5 +192,50 @@ final class confcheckin_test extends advanced_testcase {
         $this->assertTrue($DB->record_exists('confcheckin_tickettype', ['id' => $tickettypeid]));
         $this->assertSame(0, (int) $DB->get_field('confcheckin_tickettype', 'soldcount', ['id' => $tickettypeid]));
         $this->assertSame(0, (int) $DB->get_field('confcheckin_promocode', 'timesused', ['id' => $promocodeid]));
+    }
+
+    /**
+     * A ticket reset takes a sponsor's staff off it and keeps the sponsor; deleting the activity
+     * removes both. Another activity's sponsor keeps its staff through both.
+     */
+    public function test_reset_and_delete_remove_sponsor_staff(): void {
+        $this->resetAfterTest();
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
+
+        $plugingenerator = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin');
+        $staff = $this->getDataGenerator()->create_user();
+        $made = [];
+        foreach (['ours', 'other'] as $key) {
+            $course = $this->getDataGenerator()->create_course(['summary' => '']);
+            $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+            $type = $plugingenerator->create_tickettype(['confcheckin' => $confcheckin->id, 'name' => 'Guest']);
+            $sponsor = $plugingenerator->create_sponsor([
+                'confcheckin'  => $confcheckin->id,
+                'name'         => 'Acme',
+                'tickettypeid' => $type->id,
+                'staffid'      => $staff->id,
+            ]);
+            $made[$key] = (object) ['course' => $course, 'confcheckin' => $confcheckin, 'sponsorid' => $sponsor->id];
+        }
+        $staffcount = fn(string $key): int =>
+            $DB->count_records('confcheckin_sponsor_staff', ['sponsorid' => $made[$key]->sponsorid]);
+        $this->assertSame([1, 1], [$staffcount('ours'), $staffcount('other')]);
+
+        confcheckin_reset_userdata((object) [
+            'courseid' => $made['ours']->course->id,
+            'reset_confcheckin_tickets' => 1,
+            'timeshift' => 0,
+        ]);
+        $this->assertSame([0, 1], [$staffcount('ours'), $staffcount('other')]);
+        $this->assertTrue($DB->record_exists('confcheckin_sponsor', ['id' => $made['ours']->sponsorid]));
+
+        $DB->insert_record('confcheckin_sponsor_staff', (object) [
+            'sponsorid' => $made['ours']->sponsorid,
+            'userid'    => $staff->id,
+        ]);
+        $this->assertTrue(confcheckin_delete_instance($made['ours']->confcheckin->id));
+        $this->assertSame([0, 1], [$staffcount('ours'), $staffcount('other')]);
+        $this->assertFalse($DB->record_exists('confcheckin_sponsor', ['id' => $made['ours']->sponsorid]));
     }
 }

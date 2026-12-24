@@ -23,8 +23,8 @@ use PHPUnit\Framework\Attributes\CoversFunction;
  * Uninstalling the plugin removes the user preferences it stored.
  *
  * Core's uninstall_plugin() deletes the plugin's tables, settings and files, but not its
- * user preferences, so the table sort preferences (flextable_mod_confcheckin-*) need
- * the plugin's own xmldb_confcheckin_uninstall().
+ * user preferences, so the table sort preferences (flextable_mod_confcheckin-*) and the
+ * scanner's mute choice need the plugin's own xmldb_confcheckin_uninstall().
  *
  * @package    mod_confcheckin
  * @category   test
@@ -34,15 +34,16 @@ use PHPUnit\Framework\Attributes\CoversFunction;
 #[CoversFunction('xmldb_confcheckin_uninstall')]
 final class uninstall_test extends advanced_testcase {
     /**
-     * The uninstall hook deletes every user's table sort preferences, and nothing else.
+     * The uninstall hook deletes every user's preferences of the plugin, and nothing else.
      */
-    public function test_uninstall_removes_table_sort_preferences(): void {
+    public function test_uninstall_removes_preferences(): void {
         global $CFG, $DB;
         $this->resetAfterTest();
         $ann = $this->getDataGenerator()->create_user();
         $bob = $this->getDataGenerator()->create_user();
         set_user_preference('flextable_mod_confcheckin-report', '{"sortby":{"lastname":4}}', $ann);
         set_user_preference('flextable_mod_confcheckin-tickettypes', '{"sortby":{"price":3}}', $bob);
+        set_user_preference('mod_confcheckin_scannermuted', 1, $bob);
         set_user_preference('flextable_mod_assign_grading-1', '{"sortby":{"lastname":4}}', $ann);
 
         if (file_exists($CFG->dirroot . '/mod/confcheckin/db/uninstall.php')) {
@@ -59,6 +60,7 @@ final class uninstall_test extends advanced_testcase {
             $DB->record_exists('user_preferences', ['userid' => $user->id, 'name' => $name]);
         $this->assertFalse($exists($ann, 'flextable_mod_confcheckin-report'));
         $this->assertFalse($exists($bob, 'flextable_mod_confcheckin-tickettypes'));
+        $this->assertFalse($exists($bob, 'mod_confcheckin_scannermuted'));
         $this->assertTrue($exists($ann, 'flextable_mod_assign_grading-1'));
     }
 }

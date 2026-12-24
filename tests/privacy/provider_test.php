@@ -467,4 +467,39 @@ final class provider_test extends advanced_testcase {
             $preferences['flextable_mod_confcheckin-report']->description
         );
     }
+
+    /**
+     * The scanner's mute choice is a user preference: the plugin lets the user save their own
+     * (only theirs), ticks the scanner's box from it, and declares and exports it (bug,
+     * 2026-12-24: it was kept in the browser's localStorage, which every cache purge and login
+     * empties).
+     */
+    public function test_scanner_mute_choice_is_kept_declared_and_exported(): void {
+        $this->resetAfterTest();
+        $name = 'mod_confcheckin_scannermuted';
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+
+        $this->assertTrue(\core_user::can_edit_preference($name, $user), 'The scanner cannot save the mute choice.');
+        $other = $this->getDataGenerator()->create_user();
+        $this->assertFalse(\core_user::can_edit_preference($name, $other));
+
+        $mutebox = function (): string {
+            preg_match('/<input[^>]*mod_confcheckin-scanner-mute[^>]*>/', \mod_confcheckin\output\scanner::markup(), $matches);
+            return $matches[0] ?? '';
+        };
+        $this->assertNotSame('', $mutebox());
+        $this->assertStringNotContainsString('checked', $mutebox());
+        set_user_preference($name, \core_user::clean_preference('1', $name));
+        $this->assertStringContainsString('checked="checked"', $mutebox());
+
+        $collection = provider::get_metadata(new \core_privacy\local\metadata\collection('mod_confcheckin'));
+        $names = array_map(fn($item) => $item->get_name(), $collection->get_collection());
+        $this->assertContains($name, $names);
+
+        provider::export_user_preferences((int) $user->id);
+        $preferences = (array) writer::with_context(\context_system::instance())->get_user_preferences('mod_confcheckin');
+        $this->assertArrayHasKey($name, $preferences);
+        $this->assertSame(get_string('yes'), $preferences[$name]->value);
+    }
 }

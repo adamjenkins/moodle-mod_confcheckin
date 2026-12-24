@@ -1180,4 +1180,26 @@ final class ticket_service_test extends advanced_testcase {
     private function pass(\stdClass $ticket): string {
         return \mod_confcheckin\local\pass_service::get_token((int) $ticket->confcheckin, (int) $ticket->userid);
     }
+
+    /**
+     * In separate groups, the orphaned tickets page lists (and so lets revoke) only the tickets of
+     * holders in the viewer's groups (owner, 2026-12-24: "obey groups everywhere except for
+     * sponsors"; the page listed everyone's).
+     */
+    public function test_find_orphaned_tickets_obeys_separate_groups(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        [$cm, , $teacher, $ticketa, $ticketb] = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin')
+            ->create_separate_groups_fixture('mod/confcheckin:managetickettypes');
+        // Both tickets were granted through a group neither holder is in any more.
+        $speakers = $this->getDataGenerator()->create_group(['courseid' => $cm->course]);
+        $DB->set_field('confcheckin_tickettype', 'groupid', $speakers->id, ['id' => $ticketa->tickettypeid]);
+        $DB->set_field('confcheckin_ticket', 'origin', 'grant', ['confcheckin' => $cm->instance]);
+
+        $mine = ticket_service::find_orphaned_tickets((int) $cm->instance, $cm, (int) $teacher->id);
+        $this->assertSame([(int) $ticketa->id], array_map('intval', array_keys($mine)));
+        $all = ticket_service::find_orphaned_tickets((int) $cm->instance, $cm, (int) get_admin()->id);
+        $this->assertEqualsCanonicalizing([(int) $ticketa->id, (int) $ticketb->id], array_map('intval', array_keys($all)));
+    }
 }

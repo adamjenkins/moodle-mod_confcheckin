@@ -17,7 +17,7 @@
 /**
  * The sponsor page (owner, 2026-12-15): a sponsor's staff scan their guest's badge and that gives
  * the guest the sponsor's ticket. They see the name of the person scanned and the result, and an
- * Undo for 30 minutes, nothing else: no list of attendees or of grants, ever (owner: "we don't
+ * Undo for 30 minutes until the guest is let in, nothing else: no list of attendees or of grants, ever (owner: "we don't
  * give lists to sponsors, ever"). Organisers (managetickettypes) may use it for any sponsor.
  *
  * @package    mod_confcheckin

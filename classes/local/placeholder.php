@@ -224,7 +224,7 @@ class placeholder {
             'qrtoken'           => s($qrtoken),
             'ticketid'          => isset($ticket->id) ? (string) (int) $ticket->id : '',
             'ticketdate'        => !empty($ticket->timecreated)
-                ? s(userdate((int) $ticket->timecreated, '%Y-%m-%d', 99, false))
+                ? s(userdate((int) $ticket->timecreated, '%Y-%m-%d', self::site_timezone(), false))
                 : '',
             'qrcode'            => self::qr_image_tag($qrtoken),
             'qrcodesmall'       => self::qr_image_tag($qrtoken, self::QR_SMALL_PX),
@@ -340,9 +340,20 @@ class placeholder {
     }
 
     /**
+     * The time zone of every date and time printed on a PDF: the site's (the one forced on every
+     * user, if the administrator forces one), never the zone of the user making the PDF. An
+     * organiser abroad would otherwise print every talk at the wrong time (2026-12-24).
+     *
+     * @return string
+     */
+    private static function site_timezone(): string {
+        return \core_date::get_user_timezone((object) ['timezone' => '99']);
+    }
+
+    /**
      * The {date}, {day}, {time} and {room} values of a presentationinfo line (2026-12-14), from
-     * a talk's Conference scheduler slot, in the time zone of the user making the PDF (like
-     * every userdate()). All four are '' for a talk that is not scheduled, or when
+     * a talk's Conference scheduler slot, in the site's time zone, whoever makes the PDF (see
+     * site_timezone()). All four are '' for a talk that is not scheduled, or when
      * mod_confscheduler is not installed. Formats are lang strings, so a Japanese PDF reads
      * "3月6日(土)" and an English one "Sat 6 Mar"; the time is "10:30–11:00".
      *
@@ -357,17 +368,18 @@ class placeholder {
         $start = (int) $schedule['starttime'];
         $end = (int) ($schedule['endtime'] ?? 0);
         $timeformat = get_string('presentationtimeformat', 'confcheckin');
-        $time = userdate($start, $timeformat, 99, false);
+        $timezone = self::site_timezone();
+        $time = userdate($start, $timeformat, $timezone, false);
         if ($end > $start) {
             $time = get_string('presentationtimerange', 'confcheckin', (object) [
                 'start' => $time,
-                'end'   => userdate($end, $timeformat, 99, false),
+                'end'   => userdate($end, $timeformat, $timezone, false),
             ]);
         }
 
         return [
-            '{date}' => s(userdate($start, get_string('presentationdateformat', 'confcheckin'), 99, true)),
-            '{day}'  => s(userdate($start, get_string('presentationdayformat', 'confcheckin'), 99, false)),
+            '{date}' => s(userdate($start, get_string('presentationdateformat', 'confcheckin'), $timezone, true)),
+            '{day}'  => s(userdate($start, get_string('presentationdayformat', 'confcheckin'), $timezone, false)),
             '{time}' => s($time),
             '{room}' => self::attribute_safe_text((string) ($schedule['room'] ?? '')),
         ];

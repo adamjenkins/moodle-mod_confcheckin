@@ -1,6 +1,48 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.1] - 2026-12-24
+
+No reported issues or pull requests went into these changes.
+
+### Added
+
+- The activity has a *Group mode* setting (`FEATURE_GROUPS`), which every page obeys except the
+  sponsors' pages. Existing activities keep "No groups", unless their course
+  forces a group mode (see Fixed).
+- Tests: Behat features for the Checkpoints page and checkpoint report, the scanner page, the
+  sponsor pages and separate groups, with data generators for checkpoints, sponsors, guest
+  tickets and scans; PHPUnit tests that a reset and a deleted activity remove sponsor staff, that
+  "Walk-ins earn the certificate" and a door ticket's note are restored, and that a backup made
+  before checkpoints restores its check-ins.
+
+### Changed
+
+- A sponsor's staff can no longer undo a guest ticket once the guest has been let in with it:
+  the undo also erased the entry, and the certificate it earned. An organiser still can, after a
+  warning, on the Sponsors page and in the scanner.
+  `mod_confcheckin_sponsor_undo_ticket` has a new optional
+  parameter `confirmed` and the new outcomes `alreadyin` and `confirmundo`.
+- The Orphaned tickets page tells an organiser limited to their groups that people who left those
+  groups are not listed.
+
+### Fixed
+
+- In a course that forces separate groups, the reports and badge downloads showed every
+  attendee to staff limited to their own groups, while the scanner refused the same people as
+  "not recognised". Both now obey the course's group mode, so such staff see fewer people than
+  before.
+- The Orphaned tickets page, and the number admitted on the Checkpoints page, ignored separate
+  groups; an organiser limited to their groups could revoke another group's ticket.
+- The checkpoint report's "Turned away" tab showed staff limited to their groups the refusals of
+  other groups' scanners. Of the scans that matched no one, they now see only their own.
+- Talk dates and times on badges, and the ticket date, print in the site's time zone. They were in
+  the zone of whoever made the PDF, so an organiser abroad printed wrong times.
+- The scanner read a badge held in front of the camera again every three seconds, which replaced the
+  buttons of its last result and, after an undo, granted the guest ticket straight back. It now
+  waits while the buttons are shown, and after an undo until the badge has left the picture.
+- The scanner's *Mute sound* choice is kept with the user's account. It was in the browser's
+  storage, which a cache purge or a new login empties. The privacy provider exports the
+  preference, and uninstalling the plugin removes it.
 
 ## [0.2.0] - 2026-12-16
 

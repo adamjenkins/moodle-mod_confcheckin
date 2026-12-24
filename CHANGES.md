@@ -1,5 +1,19 @@
 # Changes
 
+## v0.2.1
+
+- **Groups are obeyed everywhere except for sponsors.** In a course that forces separate groups, staff limited to
+  their own groups now see only those people in the check-in report, badge downloads, Checkpoints counts, Orphaned
+  tickets and the "Turned away" list. The scanner already worked this way. The activity has its own *Group mode*
+  setting too; existing activities keep "No groups" unless their course forces a mode.
+- **Only an organiser can undo a guest ticket once the guest is in.** Undoing also erases the guest's entry and the
+  certificate it earned, so the organiser is warned first. A sponsor's staff can still undo it before that.
+- The scanner no longer reads the same badge again while its buttons are shown, and no longer gives a ticket straight
+  back after an undo while the badge is still in front of the camera.
+- The scanner remembers *Mute sound* for your account, also after a new login. Please set it once more after
+  upgrading.
+- Talk times on badges and the ticket date use the site's time zone. They used the time zone of whoever made the PDF.
+
 ## v0.2.0
 
 One pass per person, checkpoints with green, amber and red scanning, walk-ins and door tickets,

@@ -666,10 +666,15 @@ class ticket_service {
      * revoke_ticket()'s docblock for why this is a manual report rather than an
      * automatic revocation.
      *
+     * Given the course module and a viewer, only the tickets of holders the viewer can reach
+     * (instance_helper::can_access_holder()): in separate groups, those of their own groups.
+     *
      * @param int $confcheckinid The confcheckin instance id
+     * @param \cm_info|\stdClass|null $cm The activity's course module, to apply the viewer's groups
+     * @param int $viewerid The viewer, when $cm is given
      * @return array{ticket: \stdClass, tickettype: \stdClass, reason: string}[] Keyed by ticket id
      */
-    public static function find_orphaned_tickets(int $confcheckinid): array {
+    public static function find_orphaned_tickets(int $confcheckinid, $cm = null, int $viewerid = 0): array {
         global $DB;
 
         $tickets = $DB->get_records('confcheckin_ticket', ['confcheckin' => $confcheckinid, 'origin' => 'grant']);
@@ -700,6 +705,13 @@ class ticket_service {
                 if (!$stillenrolled) {
                     $reason = 'enrol';
                 }
+            }
+
+            if (
+                $reason !== null && $cm !== null
+                && !instance_helper::can_access_holder($cm, \context_module::instance($cm->id), (int) $ticket->userid, $viewerid)
+            ) {
+                continue;
             }
 
             if ($reason !== null) {

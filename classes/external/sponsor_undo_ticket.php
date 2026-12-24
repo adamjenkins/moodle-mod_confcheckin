@@ -46,6 +46,12 @@ class sponsor_undo_ticket extends external_api {
             'cmid'      => new external_value(PARAM_INT, 'The confcheckin course-module id'),
             'sponsorid' => new external_value(PARAM_INT, 'A sponsor of this activity'),
             'token'     => new external_value(PARAM_ALPHANUM, 'The pass token just scanned'),
+            'confirmed' => new external_value(
+                PARAM_BOOL,
+                'An organiser has seen the warning (outcome confirmundo) that the guest\'s entry goes too',
+                VALUE_DEFAULT,
+                false
+            ),
         ]);
     }
 
@@ -55,14 +61,15 @@ class sponsor_undo_ticket extends external_api {
      * @param int $cmid The confcheckin course-module id
      * @param int $sponsorid The sponsor
      * @param string $token The pass token
+     * @param bool $confirmed Whether an organiser confirms removing the entry of a guest who is in
      * @return array
      */
-    public static function execute(int $cmid, int $sponsorid, string $token): array {
+    public static function execute(int $cmid, int $sponsorid, string $token, bool $confirmed = false): array {
         global $DB, $USER;
 
         $params = self::validate_parameters(
             self::execute_parameters(),
-            ['cmid' => $cmid, 'sponsorid' => $sponsorid, 'token' => $token]
+            ['cmid' => $cmid, 'sponsorid' => $sponsorid, 'token' => $token, 'confirmed' => $confirmed]
         );
 
         $cm = get_coursemodule_from_id('confcheckin', $params['cmid'], 0, false, MUST_EXIST);
@@ -72,7 +79,14 @@ class sponsor_undo_ticket extends external_api {
         require_capability('mod/confcheckin:grantsponsorticket', $context);
 
         $confcheckin = $DB->get_record('confcheckin', ['id' => $cm->instance], '*', MUST_EXIST);
-        return sponsor_grant::undo($cm, $confcheckin, $params['sponsorid'], $params['token'], (int) $USER->id);
+        return sponsor_grant::undo(
+            $cm,
+            $confcheckin,
+            $params['sponsorid'],
+            $params['token'],
+            (int) $USER->id,
+            $params['confirmed']
+        );
     }
 
     /**
@@ -83,7 +97,7 @@ class sponsor_undo_ticket extends external_api {
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'outcome' => new external_value(PARAM_ALPHA, 'granted, already, hasticket, allowanceused, undone, nothingtoundo, '
-                . 'toolate, unknown or wrongevent'),
+                . 'toolate, alreadyin, confirmundo, unknown or wrongevent'),
             'colour'  => new external_value(PARAM_ALPHA, 'green, amber or red'),
             'title'   => new external_value(PARAM_TEXT, 'The big line: what happened'),
             'name'    => new external_value(PARAM_TEXT, 'The name of the person scanned, or empty'),

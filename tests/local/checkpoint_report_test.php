@@ -123,7 +123,9 @@ final class checkpoint_report_test extends advanced_testcase {
     }
 
     /**
-     * In separate groups, a viewer without accessallgroups sees only the people of their groups.
+     * In separate groups, a viewer without accessallgroups sees only the people of their groups,
+     * and of the scans that matched no one only their own (bug, 2026-12-24: another group's
+     * refusals, logged without a name, showed to them); someone with accessallgroups sees all.
      */
     public function test_group_rule(): void {
         global $DB;
@@ -153,5 +155,23 @@ final class checkpoint_report_test extends advanced_testcase {
 
         $report = new checkpoint_report($cm, reset($checkpoints), (int) $viewer->id);
         $this->assertSame(['Mine Test'], array_column(array_column($report->rows('notyet'), 'cells'), 'fullname'));
+
+        $checkpointid = (int) reset($checkpoints)->id;
+        $admin = get_admin();
+        scan_service::scan($cm, $confcheckin, $checkpointid, str_repeat('cd', 32), (int) $admin->id);
+        scan_service::scan($cm, $confcheckin, $checkpointid, str_repeat('ef', 32), (int) $viewer->id);
+        $scanners = fn(checkpoint_report $r): array =>
+            array_column(array_column($r->rows('turnedaway'), 'cells'), 'scannedby');
+        $this->assertSame([fullname($viewer)], $scanners($report));
+        $everyone = new checkpoint_report($cm, reset($checkpoints), (int) $admin->id);
+        $this->assertSame([fullname($admin), fullname($viewer)], $scanners($everyone));
+
+        // The Checkpoints page's count follows the same rule.
+        foreach ([$mine, $theirs] as $holder) {
+            $token = pass_service::get_token($id, (int) $holder->id);
+            scan_service::scan($cm, $confcheckin, $checkpointid, $token, (int) $admin->id);
+        }
+        $this->assertSame([$checkpointid => 1], checkpoint_report::admitted_counts($cm, $id, (int) $viewer->id));
+        $this->assertSame([$checkpointid => 2], checkpoint_report::admitted_counts($cm, $id, (int) $admin->id));
     }
 }

@@ -17,13 +17,22 @@ description: |
     (`core_payment`) and the site's gateway; free types, promo codes and
     auto-grants issue a ticket straight away.
   - **PDFs:** organiser-edited badge, ticket, receipt and certificate
-    templates with placeholders and a unique QR code, rendered with a bundled
-    Japanese-capable font. Receipts are for bought tickets; certificates become
-    available after check-in. Organisers can download each type as one ZIP.
-  - **Check-in:** a camera QR scanner (built-in barcode detection, or the
-    included jsQR decoder in Safari and Firefox) with a green flash, a tick and
-    a beep that can be muted; it needs HTTPS. A sortable check-in report lists
-    every enrolled participant, with manual check-in and remove.
+    templates with placeholders and the holder's QR code (one per person, the
+    same on all their tickets), rendered with a bundled Japanese-capable font.
+    Receipts are for bought tickets; certificates become available after
+    check-in. Organisers can download each type as one ZIP.
+  - **Checkpoints and scanning:** scan points such as "Conference entry" and
+    "Reception", each with the ticket types it admits, once or once a day. The
+    camera QR scanner (built-in barcode detection, or the included jsQR decoder
+    in Safari and Firefox) shows a large green, amber or red result with a
+    sound that can be muted; it needs HTTPS. Staff with the right to do so can
+    let in someone without a ticket or issue a door ticket.
+  - **Reports:** a sortable check-in report lists every enrolled participant,
+    with manual check-in and remove. A checkpoint report shows who came in, who
+    has not come yet and who was turned away. In separate groups, staff see
+    only the people of their own groups.
+  - **Sponsors:** a sponsor's staff scan a guest's badge to give them a guest
+    ticket, and never see a list of attendees.
   - Backup and restore (restored tickets get new QR codes), course reset, and a
     privacy provider.
 
@@ -40,9 +49,9 @@ screenshots:
   - path: .camp/screenshots/02-my-ticket.png
     caption: 'An attendee''s ticket and check-in status, with links to their badge, ticket, receipt and certificate PDFs.'
   - path: .camp/screenshots/03-badge-pdf.png
-    caption: 'A generated badge PDF: the presenter''s name, ticket type, presentation and unique QR code.'
+    caption: 'A generated badge PDF: the presenter''s name, ticket type, presentation and QR code.'
   - path: .camp/screenshots/04-scan-checkin.png
-    caption: 'The camera scanner reading a ticket''s QR code and recording the check-in.'
+    caption: 'The camera scanner reading a badge''s QR code and recording the check-in.'
   - path: .camp/screenshots/05-checkin-report.png
     caption: 'The check-in report: every participant''s ticket and check-in status, with manual check-in and remove buttons.'
   - path: .camp/screenshots/06-ticket-types.png

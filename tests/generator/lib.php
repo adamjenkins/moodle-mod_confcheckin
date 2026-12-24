@@ -36,15 +36,22 @@ class mod_confcheckin_generator extends testing_module_generator {
      * role lacks moodle/site:accessallgroups by default, so the group mode applies.
      *
      * @param string $capability The capability the teacher is given in the activity
+     * @param bool $forced Whether the course forces separate groups on its activities, instead of
+     *     the activity choosing them itself
      * @return array{0: \cm_info, 1: \context_module, 2: \stdClass, 3: \stdClass, 4: \stdClass}
      *     [$cm, $context, $teacher, $ticketa, $ticketb]
      */
-    public function create_separate_groups_fixture(string $capability): array {
+    public function create_separate_groups_fixture(string $capability, bool $forced = false): array {
         global $DB;
 
         $generator = $this->datagenerator;
-        $course = $generator->create_course(['summary' => '']);
-        $confcheckin = $generator->create_module('confcheckin', ['course' => $course->id, 'groupmode' => SEPARATEGROUPS]);
+        $course = $generator->create_course(
+            ['summary' => ''] + ($forced ? ['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1] : [])
+        );
+        $confcheckin = $generator->create_module('confcheckin', [
+            'course'    => $course->id,
+            'groupmode' => $forced ? NOGROUPS : SEPARATEGROUPS,
+        ]);
         $cm = get_fast_modinfo($course)->get_cm($confcheckin->cmid);
         $context = \context_module::instance($cm->id);
 
@@ -143,5 +150,100 @@ class mod_confcheckin_generator extends testing_module_generator {
             \mod_confcheckin\local\checkin_service::set_checkin((int) $ticket->id, true, (int) $ticket->userid);
         }
         return $ticket;
+    }
+
+    /**
+     * Creates a checkpoint (Behat: "the following "mod_confcheckin > checkpoints" exist"). With a
+     * ticket type, only that type admits there; without one, any ticket does.
+     *
+     * @param array|\stdClass $record confcheckin (instance id), name and optionally mode,
+     *     countsforattendance and tickettypeid
+     * @return \stdClass The checkpoint record
+     */
+    public function create_checkpoint($record): \stdClass {
+        $record = (array) $record;
+        $tickettypeids = empty($record['tickettypeid']) ? [] : [(int) $record['tickettypeid']];
+        return \mod_confcheckin\local\checkpoint_service::save((int) $record['confcheckin'], (object) [
+            'name'                => $record['name'],
+            'mode'                => $record['mode'] ?? 'once',
+            'alltypes'            => $tickettypeids ? 0 : 1,
+            'countsforattendance' => $record['countsforattendance'] ?? 0,
+        ], $tickettypeids);
+    }
+
+    /**
+     * Creates a sponsor (Behat: "the following "mod_confcheckin > sponsors" exist").
+     *
+     * @param array|\stdClass $record confcheckin (instance id), name, tickettypeid and optionally
+     *     allowance and staffid (one user on its staff)
+     * @return \stdClass The sponsor record
+     */
+    public function create_sponsor($record): \stdClass {
+        global $DB;
+
+        $record = (array) $record;
+        $sponsor = (object) [
+            'confcheckin'  => (int) $record['confcheckin'],
+            'name'         => $record['name'],
+            'tickettypeid' => (int) $record['tickettypeid'],
+            'allowance'    => ($record['allowance'] ?? '') === '' ? null : (int) $record['allowance'],
+            'timecreated'  => time(),
+            'timemodified' => time(),
+        ];
+        $sponsor->id = (int) $DB->insert_record('confcheckin_sponsor', $sponsor);
+        if (!empty($record['staffid'])) {
+            $DB->insert_record('confcheckin_sponsor_staff', (object) [
+                'sponsorid' => $sponsor->id,
+                'userid'    => (int) $record['staffid'],
+            ]);
+        }
+        return $sponsor;
+    }
+
+    /**
+     * Gives a sponsor's guest ticket (Behat: "the following "mod_confcheckin > guest tickets" exist").
+     *
+     * @param array|\stdClass $record sponsorid and userid
+     * @return \stdClass The ticket record
+     */
+    public function create_guest_ticket($record): \stdClass {
+        global $DB;
+
+        $record = (array) $record;
+        $sponsor = $DB->get_record('confcheckin_sponsor', ['id' => $record['sponsorid']], '*', MUST_EXIST);
+        return \mod_confcheckin\local\ticket_service::issue_special_ticket(
+            (int) $sponsor->confcheckin,
+            (int) $sponsor->tickettypeid,
+            (int) $record['userid'],
+            'sponsor',
+            ['sponsorid' => (int) $sponsor->id, 'grantedby' => (int) get_admin()->id]
+        );
+    }
+
+    /**
+     * Scans a person's pass at a checkpoint as the site administrator, with whatever outcome that
+     * has (Behat: "the following "mod_confcheckin > scans" exist").
+     *
+     * @param array|\stdClass $record checkpointid and userid
+     * @return \stdClass The scan record
+     */
+    public function create_scan($record): \stdClass {
+        global $DB;
+
+        $record = (array) $record;
+        $confcheckinid = (int) $DB->get_field(
+            'confcheckin_checkpoint',
+            'confcheckin',
+            ['id' => $record['checkpointid']],
+            MUST_EXIST
+        );
+        $result = \mod_confcheckin\local\scan_service::scan(
+            get_coursemodule_from_instance('confcheckin', $confcheckinid, 0, false, MUST_EXIST),
+            $DB->get_record('confcheckin', ['id' => $confcheckinid], '*', MUST_EXIST),
+            (int) $record['checkpointid'],
+            \mod_confcheckin\local\pass_service::get_token($confcheckinid, (int) $record['userid']),
+            (int) get_admin()->id
+        );
+        return $DB->get_record('confcheckin_scan', ['id' => $result['scanid']], '*', MUST_EXIST);
     }
 }

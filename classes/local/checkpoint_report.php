@@ -24,8 +24,9 @@ namespace mod_confcheckin\local;
  *
  * Only organisers see it (mod/confcheckin:viewreport). In separate groups a viewer without
  * moodle/site:accessallgroups sees only the people of their groups
- * (instance_helper::can_access_holder()); scans of codes that matched no one show to everyone
- * who may see the report.
+ * (instance_helper::can_access_holder()), and of the scans that matched no one only their own: a
+ * badge from outside the scanner's groups is logged that way too, so another group's refusals
+ * would show here (2026-12-24). Everyone else sees every such scan.
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -94,6 +95,38 @@ class checkpoint_report {
                 'latercame' => get_string('report:latercame', 'confcheckin'),
             ],
         };
+    }
+
+    /**
+     * How many people each checkpoint of an activity has admitted, for the Checkpoints page: only
+     * the people the viewer can reach (the group rule), as in the report the count links to.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module
+     * @param int $confcheckinid The confcheckin instance id
+     * @param int $viewerid The viewer
+     * @return int[] Checkpoint id => people; a checkpoint with none is left out
+     */
+    public static function admitted_counts($cm, int $confcheckinid, int $viewerid): array {
+        global $DB;
+        $groupids = instance_helper::restricted_group_ids($cm, \context_module::instance($cm->id), $viewerid);
+        $memberids = [];
+        foreach ($groupids ?? [] as $groupid) {
+            $memberids += groups_get_members($groupid, 'u.id');
+        }
+        $admissions = $DB->get_recordset_sql(
+            "SELECT DISTINCT checkpointid, userid
+               FROM {confcheckin_scan}
+              WHERE confcheckin = ? AND outcome = 'admitted' AND userid > 0",
+            [$confcheckinid]
+        );
+        $counts = [];
+        foreach ($admissions as $admission) {
+            if ($groupids === null || isset($memberids[(int) $admission->userid])) {
+                $counts[(int) $admission->checkpointid] = ($counts[(int) $admission->checkpointid] ?? 0) + 1;
+            }
+        }
+        $admissions->close();
+        return $counts;
     }
 
     /**
@@ -225,10 +258,11 @@ class checkpoint_report {
            GROUP BY userid",
             [$this->checkpoint->id]
         );
+        $limited = instance_helper::restricted_group_ids($this->cm, $this->context, $this->viewerid) !== null;
         $rows = [];
         foreach ($scans as $scan) {
             $userid = (int) $scan->userid;
-            if ($userid && !$this->can_see($userid)) {
+            if ($userid ? !$this->can_see($userid) : ($limited && (int) $scan->scannedby !== $this->viewerid)) {
                 continue;
             }
             $later = $userid && isset($firstentry[$userid]) && (int) $firstentry[$userid] >= (int) $scan->timecreated;

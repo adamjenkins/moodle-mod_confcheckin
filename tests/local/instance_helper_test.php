@@ -166,4 +166,29 @@ final class instance_helper_test extends advanced_testcase {
         $cm = get_fast_modinfo((int) $cm->course)->get_cm((int) $cm->id);
         $this->assertTrue(instance_helper::can_access_holder($cm, $context, (int) $ticketb->userid, (int) $teacher->id));
     }
+
+    /**
+     * A course that forces separate groups limits a viewer the same way on the pages, which pass
+     * a cm_info, and in the web services, which pass a plain record (bug, 2026-12-24: without
+     * FEATURE_GROUPS the pages showed everyone, while a scan of the same person said "not
+     * recognised").
+     */
+    public function test_forced_separate_groups_apply_to_pages_and_web_services(): void {
+        $this->resetAfterTest();
+
+        [$cminfo, $context, $teacher, $ticketa, $ticketb] = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin')
+            ->create_separate_groups_fixture('mod/confcheckin:scancheckin', true);
+        $record = get_coursemodule_from_id('confcheckin', $cminfo->id, 0, false, MUST_EXIST);
+        $viewerid = (int) $teacher->id;
+
+        $answers = [];
+        foreach (['page' => $cminfo, 'web service' => $record] as $caller => $cm) {
+            $answers[$caller] = [
+                'own group'   => instance_helper::can_access_holder($cm, $context, (int) $ticketa->userid, $viewerid),
+                'other group' => instance_helper::can_access_holder($cm, $context, (int) $ticketb->userid, $viewerid),
+            ];
+        }
+        $expected = ['own group' => true, 'other group' => false];
+        $this->assertSame(['page' => $expected, 'web service' => $expected], $answers);
+    }
 }

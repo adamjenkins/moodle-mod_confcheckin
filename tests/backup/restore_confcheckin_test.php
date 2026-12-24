@@ -747,4 +747,104 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $this->assertSame('Moot hosts', $groupnames[$types['Host']->eligibilitygroupid] ?? null);
         $this->assertSame('MAJ members', $groupnames[$types['Host']->addtogroupid] ?? null);
     }
+
+    /**
+     * "Walk-ins earn the certificate" and a door ticket's note survive backup and restore.
+     */
+    public function test_walkincertificate_and_door_note_are_restored(): void {
+        global $DB;
+
+        // Off, because the column's default is on.
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin', ['walkincertificate' => 0]);
+        $type = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin')
+            ->create_tickettype(['confcheckin' => $confcheckin->id, 'name' => 'Day ticket']);
+        $guest = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        \mod_confcheckin\local\ticket_service::issue_special_ticket(
+            (int) $confcheckin->id,
+            (int) $type->id,
+            (int) $guest->id,
+            'door',
+            ['note' => 'Paid cash']
+        );
+
+        $newcourseid = $this->backup_and_restore($course);
+        $new = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
+        $this->assertSame(0, (int) $new->walkincertificate);
+        $ticket = $DB->get_record('confcheckin_ticket', ['confcheckin' => $new->id], '*', MUST_EXIST);
+        $this->assertSame(['door', 'Paid cash'], [$ticket->origin, $ticket->note]);
+    }
+
+    /**
+     * A backup made before checkpoints has per-ticket check-ins and no checkpoints: restoring it
+     * gives the activity its default checkpoint, with each check-in an admission there at its
+     * original time, so an earned certificate stays earned.
+     */
+    public function test_check_ins_of_a_backup_from_before_checkpoints_are_restored(): void {
+        global $CFG, $DB, $USER;
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $type = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin')
+            ->create_tickettype(['confcheckin' => $confcheckin->id, 'name' => 'Standard']);
+        $attendee = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $staff = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        \mod_confcheckin\local\ticket_service::issue_free_ticket((int) $confcheckin->id, (int) $type->id, (int) $attendee->id);
+
+        set_config('backup_general_users', 1, 'backup');
+        $bc = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            $course->id,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $USER->id
+        );
+        $bc->execute_plan();
+        $file = $bc->get_results()['backup_destination'];
+        $bc->destroy();
+        $backupid = 'confcheckin_before_checkpoints';
+        $path = make_backup_temp_directory($backupid);
+        $file->extract_to_pathname(get_file_packer('application/vnd.moodle.backup'), $path);
+
+        // Make the activity's file what 0.1.x wrote: a check-in inside the ticket, no checkpoints.
+        $xmlpath = $path . '/activities/confcheckin_' . $confcheckin->cmid . '/confcheckin.xml';
+        $xml = new \DOMDocument();
+        $this->assertTrue($xml->load($xmlpath));
+        $checkpoints = $xml->getElementsByTagName('checkpoints')->item(0);
+        $checkpoints->parentNode->removeChild($checkpoints);
+        $time = 1767225600;
+        $checkins = $xml->createElement('checkins');
+        $checkin = $xml->createElement('checkin');
+        $checkin->setAttribute('id', '1');
+        $checkin->appendChild($xml->createElement('scannedby', (string) $staff->id));
+        $checkin->appendChild($xml->createElement('timecreated', (string) $time));
+        $checkins->appendChild($checkin);
+        $xml->getElementsByTagName('ticket')->item(0)->appendChild($checkins);
+        $this->assertNotFalse($xml->save($xmlpath));
+
+        $newcourseid = \restore_dbops::create_new_course('Restored', 'RESTORED', $course->category);
+        $rc = new \restore_controller(
+            $backupid,
+            $newcourseid,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $USER->id,
+            \backup::TARGET_NEW_COURSE
+        );
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+
+        $newid = (int) $DB->get_field('confcheckin', 'id', ['course' => $newcourseid], MUST_EXIST);
+        $newcheckpoints = \mod_confcheckin\local\checkpoint_service::get_checkpoints($newid);
+        $this->assertSame(['Check-in'], array_values(array_column($newcheckpoints, 'name')));
+        $scan = $DB->get_record('confcheckin_scan', ['confcheckin' => $newid], '*', MUST_EXIST);
+        $this->assertSame(
+            [(int) $attendee->id, (int) $staff->id, 'admitted', $time, (int) array_key_first($newcheckpoints)],
+            [(int) $scan->userid, (int) $scan->scannedby, $scan->outcome, (int) $scan->timecreated, (int) $scan->checkpointid]
+        );
+        $this->assertTrue($DB->record_exists('confcheckin_ticket', ['id' => $scan->ticketid, 'confcheckin' => $newid]));
+        $this->assertTrue(\mod_confcheckin\local\scan_service::has_attended($newid, (int) $attendee->id));
+    }
 }

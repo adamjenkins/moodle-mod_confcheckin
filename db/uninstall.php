@@ -23,7 +23,8 @@
  */
 
 /**
- * Deletes every user's table sort preferences (flextable_mod_confcheckin-*), which core's
+ * Deletes every user's preferences of this plugin, the table sorts (flextable_mod_confcheckin-*)
+ * and the scanner's mute choice (mod_confcheckin_scannermuted), which core's
  * uninstall_plugin() leaves behind: it removes a plugin's tables, settings and files, not
  * its user preferences.
  *
@@ -33,6 +34,7 @@ function xmldb_confcheckin_uninstall() {
     global $DB;
 
     $names = \mod_confcheckin\table\array_table::preference_names();
+    $names[] = \mod_confcheckin\output\scanner::MUTE_PREFERENCE;
     [$insql, $params] = $DB->get_in_or_equal(array_values($names));
     $preferences = $DB->get_recordset_select('user_preferences', "name $insql", $params, '', 'id, userid, name');
     foreach ($preferences as $preference) {

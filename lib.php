@@ -33,10 +33,28 @@ function confcheckin_supports($feature) {
         FEATURE_MOD_INTRO        => true,
         FEATURE_SHOW_DESCRIPTION => true,
         FEATURE_BACKUP_MOODLE2   => true,
+        FEATURE_GROUPS           => true,
         FEATURE_GRADE_HAS_GRADE  => false,
         FEATURE_MOD_PURPOSE      => MOD_PURPOSE_COLLABORATION,
         default                  => null,
     };
+}
+
+/**
+ * The user preferences of this plugin that its JavaScript may save: whether the scanner's sounds
+ * are muted. Only the user may change their own.
+ *
+ * @return array[] preference name => definition (see \core_user::fill_preferences_cache())
+ */
+function confcheckin_user_preferences(): array {
+    return [
+        \mod_confcheckin\output\scanner::MUTE_PREFERENCE => [
+            'type'               => PARAM_BOOL,
+            'null'               => NULL_NOT_ALLOWED,
+            'default'            => 0,
+            'permissioncallback' => [core_user::class, 'is_current_user'],
+        ],
+    ];
 }
 
 /**

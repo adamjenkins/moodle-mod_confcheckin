@@ -15,6 +15,7 @@
 
 import Ajax from 'core/ajax';
 import {get_strings as getStrings} from 'core/str';
+import {setUserPreference} from 'core_user/repository';
 
 /**
  * QR check-in scanner (scan.php, camera-only rework 2026-07-09): submits a
@@ -84,8 +85,8 @@ const TONES = {
 /** Decode-loop poll interval (~10fps): keeps pure-JS (jsQR) decoding from pegging the CPU. */
 const FRAME_INTERVAL_MS = 100;
 
-/** The key in localStorage the mute checkbox's state is persisted under, across page loads. */
-const MUTE_STORAGE_KEY = 'mod_confcheckin_scanner_muted';
+/** The user preference the mute checkbox's state is kept in (classes/output/scanner.php ticks the box from it). */
+const MUTE_PREFERENCE = 'mod_confcheckin_scannermuted';
 
 /**
  * Calls mod_confcheckin_scan at the page's checkpoint, or on the sponsor page
@@ -303,7 +304,13 @@ const showActions = (state, result, token) => {
             el.disabled = true;
         });
         try {
-            presentResult(state, await callAction(methodname, {...args, ...extra}), token);
+            const actionResult = await callAction(methodname, {...args, ...extra});
+            if (methodname === 'mod_confcheckin_sponsor_undo_ticket' && actionResult.outcome !== 'confirmundo') {
+                // The badge is often still in view: scanning it again would grant the ticket back.
+                state.heldToken = token;
+                state.heldTokenTime = Date.now();
+            }
+            presentResult(state, actionResult, token);
         } catch (exception) {
             showResult(state, 'red', exception.message || String(exception));
             playTone(state, 'red');
@@ -320,7 +327,12 @@ const showActions = (state, result, token) => {
     };
 
     if (result.canundo) {
-        button(state.strings.undo, 'btn-outline-danger', () => run('mod_confcheckin_sponsor_undo_ticket', {}));
+        // An organiser undoing the ticket of a guest who is already in is warned first (outcome
+        // confirmundo); Undo on that warning confirms it.
+        button(state.strings.undo, 'btn-outline-danger', () => run(
+            'mod_confcheckin_sponsor_undo_ticket',
+            {confirmed: result.outcome === 'confirmundo'}
+        ));
         button(state.strings.done, 'btn-secondary', () => resetResult(state));
         state.actionsEl.hidden = false;
         return;
@@ -630,7 +642,10 @@ const chooseDecodeStrategy = async(state) => {
  * FRAME_INTERVAL_MS between actual decode attempts (scheduling every frame
  * regardless would peg the CPU unnecessarily, especially for the pure-JS
  * jsQR path). A detected value is fed into submitToken(), with a cooldown so
- * the same still-visible QR code is not resubmitted on every poll.
+ * the same still-visible QR code is not resubmitted on every poll. While a
+ * code's action buttons are on screen it is not resubmitted at all (that would
+ * replace them, or the warning before an undo), and after an undo only once it
+ * has left the camera's view.
  *
  * @param {Object} state The module state object
  */
@@ -644,8 +659,15 @@ const detectLoop = (state) => {
             state.lastFrameTime = timestamp;
             try {
                 const value = await state.decodeFrame(state);
-                if (value) {
-                    const now = Date.now();
+                const now = Date.now();
+                const isHeld = value && state.heldToken !== null && value.trim() === state.heldToken;
+                if (isHeld) {
+                    state.heldTokenTime = now;
+                } else if (value || (now - state.heldTokenTime) > REDETECT_COOLDOWN_MS) {
+                    state.heldToken = null;
+                }
+                const isWaiting = value === state.lastDetected && !state.actionsEl.hidden;
+                if (value && !isHeld && !isWaiting) {
                     if (value !== state.lastDetected || (now - state.lastDetectedTime) > REDETECT_COOLDOWN_MS) {
                         state.lastDetected = value;
                         state.lastDetectedTime = now;
@@ -781,21 +803,24 @@ export const init = async(cmid, checkpointid, sponsorid = 0) => {
         jsQRCtx: null,
         lastDetected: null,
         lastDetectedTime: 0,
+        // A code whose ticket was just undone, and when it was last in view.
+        heldToken: null,
+        heldTokenTime: 0,
         lastFrameTime: 0,
         resultHideTimeout: null,
-        // Persisted across page loads (user request, 2026-07-08): re-checking this
-        // desk's device into a fresh scan.php load, e.g. after a browser refresh
-        // mid-event, shouldn't un-mute a volume choice already made for a noisy
-        // check-in desk.
-        muted: window.localStorage.getItem(MUTE_STORAGE_KEY) === '1',
+        // Kept across page loads (user request, 2026-07-08): a browser refresh mid-event
+        // shouldn't un-mute a choice already made for a noisy check-in desk. The server
+        // ticks the box from the user preference; localStorage lost it at every cache
+        // purge and login.
+        muted: root.querySelector('.mod_confcheckin-scanner-mute').checked,
         audioContext: null,
         strings,
     };
 
-    state.muteToggleEl.checked = state.muted;
     state.muteToggleEl.addEventListener('change', () => {
         state.muted = state.muteToggleEl.checked;
-        window.localStorage.setItem(MUTE_STORAGE_KEY, state.muted ? '1' : '0');
+        // Not saving it must not stop the scanner: the choice still holds on this page.
+        setUserPreference(MUTE_PREFERENCE, state.muted ? '1' : '0').catch((exception) => window.console.warn(exception));
     });
 
     state.cameraSelectEl.addEventListener('change', () => switchCamera(state));

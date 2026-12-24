@@ -92,7 +92,8 @@ $capabilities = [
     // Give a sponsor's guest tickets by scanning the guest's badge (owner, 2026-12-15). Only
     // the sponsor's staff list (sponsors.php) or managing ticket types lets it be used, so it is
     // allowed to students too: sponsor staff are usually enrolled as participants. Sponsor staff
-    // see only the name of the person scanned and the result, never a list of attendees.
+    // see only the name of the person scanned and the result, never a list of attendees. Group mode
+    // does not limit whom they may give a ticket (owner, 2026-12-24).
     'mod/confcheckin:grantsponsorticket' => [
         // RISK_PERSONAL (preflight 7j, 2026-12-16): the result names the person scanned.
         'riskbitmask'  => RISK_PERSONAL,

@@ -26,8 +26,15 @@ namespace mod_confcheckin\local;
  * Hard rule (owner, 2026-12-15: "we don't give lists to sponsors, ever"): nothing here, and no
  * page or web service sponsor staff can reach, lists attendees or grants. After a scan they see
  * the name of the person in front of them and the result. A grant can be undone by the sponsor's
- * staff within UNDO_SECONDS (from the result, or by scanning the same person again), by an
- * organiser at any time. Organisers see every grant on sponsors.php.
+ * staff within UNDO_SECONDS (from the result, or by scanning the same person again) until the guest
+ * has been let in with the ticket, because undoing removes that entry too; by an organiser at any
+ * time, after a warning when the guest is in (owner, 2026-12-24: "let only an organizer undo a
+ * ticket once the guest is in"). Organisers see every grant on sponsors.php.
+ *
+ * Group mode does not apply to grant() and undo() (owner, 2026-12-24: "obey groups everywhere
+ * except for sponsors"): a sponsor's guest may be in any group, and staff see only the person in
+ * front of them. The organisers' list and undo on sponsors.php do obey groups
+ * (guest_ticket_for_organiser()).
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -158,10 +165,7 @@ class sponsor_grant {
 
         // One grant at a time per sponsor, and every check made under the lock, so two phones
         // scanning the same guest give one ticket and cannot overrun the allowance.
-        $lock = \core\lock\lock_config::get_lock_factory('mod_confcheckin')->get_lock('sponsor_' . $sponsor->id, 10);
-        if (!$lock) {
-            throw new \moodle_exception('error:sponsorbusy', 'confcheckin');
-        }
+        $lock = self::lock($sponsor);
         try {
             $existing = self::guest_ticket($sponsor, (int) $pass->userid);
             if ($existing) {
@@ -195,16 +199,26 @@ class sponsor_grant {
 
     /**
      * Takes back the sponsor's guest ticket of the person whose pass was scanned: sponsor staff
-     * within UNDO_SECONDS of the grant, an organiser at any time.
+     * within UNDO_SECONDS of the grant and only while the guest has not been let in with it, an
+     * organiser at any time. When the guest is in, the organiser first gets the outcome
+     * "confirmundo", a warning that the entry goes too, and undoes by calling again confirmed.
      *
      * @param \cm_info|\stdClass $cm The activity's course module
      * @param \stdClass $confcheckin The activity
      * @param int $sponsorid The sponsor, bound to the activity here
      * @param string $token The scanned pass token
      * @param int $by The sponsor's staff member (or an organiser)
+     * @param bool $confirmed Whether an organiser has seen the warning that the entry goes too
      * @return array The result, as grant()
      */
-    public static function undo($cm, \stdClass $confcheckin, int $sponsorid, string $token, int $by): array {
+    public static function undo(
+        $cm,
+        \stdClass $confcheckin,
+        int $sponsorid,
+        string $token,
+        int $by,
+        bool $confirmed = false
+    ): array {
         [$context, $sponsor] = self::require_access($cm, $confcheckin, $sponsorid, $by);
         try {
             $pass = pass_service::find_for_instance((int) $confcheckin->id, $token);
@@ -213,15 +227,61 @@ class sponsor_grant {
         }
         $user = \core_user::get_user((int) $pass->userid);
         $name = $user ? fullname($user) : '';
-        $ticket = self::guest_ticket($sponsor, (int) $pass->userid);
-        if (!$ticket) {
-            return self::result('nothingtoundo', get_string('sponsor:nothingtoundo', 'confcheckin'), $name);
+        $lock = self::lock($sponsor);
+        try {
+            $ticket = self::guest_ticket($sponsor, (int) $pass->userid);
+            if (!$ticket) {
+                return self::result('nothingtoundo', get_string('sponsor:nothingtoundo', 'confcheckin'), $name);
+            }
+            $isin = self::let_in_with((int) $ticket->id);
+            if ($isin && !self::is_organiser($context, $by)) {
+                return self::result('alreadyin', get_string('sponsor:alreadyin', 'confcheckin'), $name);
+            }
+            if ($isin && !$confirmed) {
+                return self::result(
+                    'confirmundo',
+                    get_string('sponsor:confirmundo', 'confcheckin'),
+                    $name,
+                    get_string('sponsor:confirmundodetail', 'confcheckin'),
+                    true
+                );
+            }
+            if (!self::may_undo($context, $ticket, $by)) {
+                return self::result('toolate', get_string('sponsor:toolate', 'confcheckin'), $name);
+            }
+            ticket_service::revoke_ticket((int) $ticket->id);
+        } finally {
+            $lock->release();
         }
-        if (!self::may_undo($context, $ticket, $by)) {
-            return self::result('toolate', get_string('sponsor:toolate', 'confcheckin'), $name);
-        }
-        ticket_service::revoke_ticket((int) $ticket->id);
         return self::result('undone', get_string('sponsor:undone', 'confcheckin'), $name);
+    }
+
+    /**
+     * Whether someone has been let in with a ticket: an admission at any checkpoint, or a check-in
+     * recorded before checkpoints. Undoing the ticket deletes these.
+     *
+     * @param int $ticketid The ticket
+     * @return bool
+     */
+    public static function let_in_with(int $ticketid): bool {
+        global $DB;
+        return $DB->record_exists('confcheckin_scan', ['ticketid' => $ticketid, 'outcome' => 'admitted'])
+            || $DB->record_exists('confcheckin_checkin', ['ticketid' => $ticketid]);
+    }
+
+    /**
+     * Takes the sponsor's lock, held while its guest tickets are checked and changed.
+     *
+     * @param \stdClass $sponsor The sponsor
+     * @return \core\lock\lock The lock, for the caller to release
+     * @throws \moodle_exception error:sponsorbusy when it stays taken
+     */
+    protected static function lock(\stdClass $sponsor): \core\lock\lock {
+        $lock = \core\lock\lock_config::get_lock_factory('mod_confcheckin')->get_lock('sponsor_' . $sponsor->id, 10);
+        if (!$lock) {
+            throw new \moodle_exception('error:sponsorbusy', 'confcheckin');
+        }
+        return $lock;
     }
 
     /**
@@ -265,7 +325,8 @@ class sponsor_grant {
     }
 
     /**
-     * Whether a user may undo a grant now: an organiser always, sponsor staff within the window.
+     * Whether a user may undo a grant now: an organiser always, sponsor staff within the window
+     * and only while nobody has been let in with the ticket.
      *
      * @param \context_module $context The activity context
      * @param \stdClass $ticket The guest ticket
@@ -273,7 +334,8 @@ class sponsor_grant {
      * @return bool
      */
     protected static function may_undo(\context_module $context, \stdClass $ticket, int $userid): bool {
-        return self::is_organiser($context, $userid) || (int) $ticket->timecreated >= time() - self::UNDO_SECONDS;
+        return self::is_organiser($context, $userid)
+            || ((int) $ticket->timecreated >= time() - self::UNDO_SECONDS && !self::let_in_with((int) $ticket->id));
     }
 
     /**
@@ -291,7 +353,7 @@ class sponsor_grant {
      * A result about one person: never a list.
      *
      * @param string $outcome granted, already, hasticket, allowanceused, undone, nothingtoundo,
-     *     toolate, unknown or wrongevent
+     *     toolate, alreadyin, confirmundo, unknown or wrongevent
      * @param string $title The big line
      * @param string $name The person's name, or ''
      * @param string $detail A smaller line, or ''
@@ -311,6 +373,7 @@ class sponsor_grant {
             'already'       => 'amber',
             'hasticket'     => 'amber',
             'nothingtoundo' => 'amber',
+            'confirmundo'   => 'amber',
         ];
         return [
             'outcome' => $outcome,

@@ -23,6 +23,7 @@ use core_privacy\local\request\contextlist;
 use core_privacy\local\request\helper as request_helper;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
+use mod_confcheckin\output\scanner;
 use mod_confcheckin\table\array_table;
 
 /**
@@ -70,7 +71,8 @@ use mod_confcheckin\table\array_table;
  *
  * Each table of the plugin keeps the sort a user chose by clicking its headers in the
  * user preference flextable_<table id> (core flexible_table, 2026-12-05). Those are
- * declared and exported here (preflight 2026-12-06, 4a); core deletes a user's
+ * declared and exported here (preflight 2026-12-06, 4a), as is the scanner's mute choice
+ * (mod_confcheckin_scannermuted, 2026-12-24); core deletes a user's
  * preferences with the user, and db/uninstall.php deletes them with the plugin.
  *
  * @package    mod_confcheckin
@@ -281,18 +283,29 @@ class provider implements
         foreach (array_table::preference_names() as $name) {
             $collection->add_user_preference($name, 'privacy:metadata:preference:tablesort');
         }
+        $collection->add_user_preference(scanner::MUTE_PREFERENCE, 'privacy:metadata:preference:scannermuted');
 
         return $collection;
     }
 
     /**
-     * Exports the user's table sort preferences: for each table, the columns it is
-     * sorted by and the direction, by their header text.
+     * Exports the user's preferences: whether the scanner's sounds are muted, and for each
+     * table, the columns it is sorted by and the direction, by their header text.
      *
      * @param int $userid The user
      * @return void
      */
     public static function export_user_preferences(int $userid) {
+        $muted = get_user_preferences(scanner::MUTE_PREFERENCE, null, $userid);
+        if ($muted !== null) {
+            writer::export_user_preference(
+                'mod_confcheckin',
+                scanner::MUTE_PREFERENCE,
+                \core_privacy\local\request\transform::yesno($muted),
+                get_string('privacy:metadata:preference:scannermuted', 'confcheckin')
+            );
+        }
+
         $tablenames = [
             'report'          => get_string('checkinreport', 'confcheckin'),
             'tickettypes'     => get_string('managetickettypes', 'confcheckin'),

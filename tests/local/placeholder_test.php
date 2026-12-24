@@ -539,7 +539,7 @@ final class placeholder_test extends advanced_testcase {
 
     /**
      * {date}, {day}, {time} and {room} in the presentationinfo format come from Conference
-     * scheduler, in the holder's time zone; the list runs in start-time order with unscheduled
+     * scheduler, in the site's time zone; the list runs in start-time order with unscheduled
      * talks last, whose schedule tokens are blank (owner, 2026-12-14: "a list of the
      * presentation ... with perhaps dates and times").
      */
@@ -625,5 +625,45 @@ final class placeholder_test extends advanced_testcase {
 
         $method = new \ReflectionMethod(placeholder::class, 'render_presentationinfo');
         $this->assertSame('One<br>Two<br>Three', $method->invoke(null, $submissions, (int) $confcheckin->id, 'badge'));
+    }
+
+    /**
+     * Talk times and the ticket's date print in the site's time zone whoever makes the PDF (bug,
+     * 2026-12-24: an organiser whose profile says New York printed a 10:30 Tokyo talk as 20:30 the
+     * day before).
+     */
+    public function test_dates_are_in_the_site_time_zone_for_any_user(): void {
+        global $DB;
+        $this->resetAfterTest();
+        if (\core_component::get_component_directory('mod_confscheduler') === null) {
+            $this->markTestSkipped('mod_confscheduler is not installed.');
+        }
+        $this->setTimezone('Asia/Tokyo');
+
+        [$confcheckin, $tickettype, $ticket, $presenter, $ids, $confprogramcmid] =
+            $this->create_presenter_fixture(['Morning talk']);
+        $scheduler = $this->getDataGenerator()->create_module('confscheduler', [
+            'course'          => $confcheckin->course,
+            'confprogramcmid' => $confprogramcmid,
+        ]);
+        $room = \mod_confscheduler\api::add_room((int) $scheduler->id, 'Hall A');
+        $start = make_timestamp(2027, 3, 7, 10, 30, 0, 'Asia/Tokyo');
+        \mod_confscheduler\api::add_slot((int) $scheduler->id, [$room], $start, $start + 1800, $ids[0]);
+        $DB->insert_record('confcheckin_template', (object) [
+            'confcheckin'            => $confcheckin->id,
+            'templatetype'           => 'badge',
+            'content'                => '',
+            'contentformat'          => FORMAT_HTML,
+            'presentationinfoformat' => '{date}|{day}|{time}',
+            'timecreated'            => time(),
+            'timemodified'           => time(),
+        ]);
+        placeholder::forget_presentationinfo_format((int) $confcheckin->id, 'badge');
+        $ticket->timecreated = make_timestamp(2027, 1, 15, 9, 0, 0, 'Asia/Tokyo');
+
+        $this->setUser($this->getDataGenerator()->create_user(['timezone' => 'America/New_York']));
+        $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $presenter, 'badge');
+        $this->assertSame('Sun 7 Mar|Sun|10:30–11:00', $context['presentationinfo']);
+        $this->assertSame('2027-01-15', $context['ticketdate']);
     }
 }

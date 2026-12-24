@@ -28,6 +28,7 @@ require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\form\checkpoint_form;
+use mod_confcheckin\local\checkpoint_report;
 use mod_confcheckin\local\checkpoint_service;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\table\checkpoints_table;
@@ -110,13 +111,7 @@ echo $OUTPUT->heading(get_string('managecheckpoints', 'confcheckin'), $PAGE->act
 echo html_writer::tag('p', get_string('managecheckpoints_help', 'confcheckin'));
 
 $checkpoints = checkpoint_service::get_checkpoints($confcheckinid);
-$admitted = $DB->get_records_sql_menu(
-    "SELECT checkpointid, COUNT(DISTINCT userid)
-       FROM {confcheckin_scan}
-      WHERE confcheckin = ? AND outcome = 'admitted' AND userid > 0
-   GROUP BY checkpointid",
-    [$confcheckinid]
-);
+$admitted = checkpoint_report::admitted_counts($cm, $confcheckinid, (int) $USER->id);
 
 $table = new checkpoints_table($pageurl);
 $table->setup();

@@ -24,7 +24,8 @@
  */
 class behat_mod_confcheckin_generator extends behat_generator_base {
     /**
-     * The entities a feature can create: ticket types and tickets.
+     * The entities a feature can create: ticket types, tickets, checkpoints, sponsors, the guest
+     * tickets they give, and scans.
      *
      * @return array
      */
@@ -41,6 +42,30 @@ class behat_mod_confcheckin_generator extends behat_generator_base {
                 'datagenerator' => 'ticket',
                 'required' => ['tickettype', 'user'],
                 'switchids' => ['tickettype' => 'tickettypeid', 'user' => 'userid'],
+            ],
+            'checkpoints' => [
+                'singular' => 'checkpoint',
+                'datagenerator' => 'checkpoint',
+                'required' => ['confcheckin', 'name'],
+                'switchids' => ['confcheckin' => 'confcheckin', 'tickettype' => 'tickettypeid'],
+            ],
+            'sponsors' => [
+                'singular' => 'sponsor',
+                'datagenerator' => 'sponsor',
+                'required' => ['confcheckin', 'name', 'tickettype'],
+                'switchids' => ['confcheckin' => 'confcheckin', 'tickettype' => 'tickettypeid', 'staff' => 'staffid'],
+            ],
+            'guest tickets' => [
+                'singular' => 'guest ticket',
+                'datagenerator' => 'guest_ticket',
+                'required' => ['sponsor', 'user'],
+                'switchids' => ['sponsor' => 'sponsorid', 'user' => 'userid'],
+            ],
+            'scans' => [
+                'singular' => 'scan',
+                'datagenerator' => 'scan',
+                'required' => ['checkpoint', 'user'],
+                'switchids' => ['checkpoint' => 'checkpointid', 'user' => 'userid'],
             ],
         ];
     }
@@ -65,5 +90,37 @@ class behat_mod_confcheckin_generator extends behat_generator_base {
     protected function get_tickettype_id(string $name): int {
         global $DB;
         return (int) $DB->get_field('confcheckin_tickettype', 'id', ['name' => $name], MUST_EXIST);
+    }
+
+    /**
+     * A checkpoint's id, from its name.
+     *
+     * @param string $name The checkpoint name
+     * @return int
+     */
+    protected function get_checkpoint_id(string $name): int {
+        global $DB;
+        return (int) $DB->get_field('confcheckin_checkpoint', 'id', ['name' => $name], MUST_EXIST);
+    }
+
+    /**
+     * A sponsor's id, from its name.
+     *
+     * @param string $name The sponsor name
+     * @return int
+     */
+    protected function get_sponsor_id(string $name): int {
+        global $DB;
+        return (int) $DB->get_field('confcheckin_sponsor', 'id', ['name' => $name], MUST_EXIST);
+    }
+
+    /**
+     * The user id of a sponsor's staff member, from their username.
+     *
+     * @param string $username The username
+     * @return int
+     */
+    protected function get_staff_id(string $username): int {
+        return (int) $this->get_user_id($username);
     }
 }

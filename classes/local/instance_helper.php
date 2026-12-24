@@ -121,7 +121,10 @@ class instance_helper {
      * In separate groups, a viewer without moodle/site:accessallgroups reaches only the
      * holders who share one of their groups in the activity, as in core reports; in any
      * other group mode, and for a viewer with accessallgroups, every holder. The check-in
-     * report's toggle, the QR scanner and both badge downloads all use this rule.
+     * report's toggle, the QR scanner, both reports, the orphaned tickets page and both badge
+     * downloads all use this rule. The one exception is a sponsor's guest tickets
+     * (sponsor_grant::grant() and undo(); owner, 2026-12-24: "obey groups everywhere except for
+     * sponsors").
      *
      * @param \cm_info|\stdClass $cm The activity's course module
      * @param \context_module $context The activity's context

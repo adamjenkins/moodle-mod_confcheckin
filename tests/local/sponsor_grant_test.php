@@ -269,4 +269,99 @@ final class sponsor_grant_test extends advanced_testcase {
         $info = get_capability_info('mod/confcheckin:grantsponsorticket');
         $this->assertSame(RISK_PERSONAL, (int) $info->riskbitmask & RISK_PERSONAL);
     }
+
+    /**
+     * Scans the guest at the activity's first checkpoint, as the organiser.
+     *
+     * @param \stdClass $f The fixture
+     * @return array The scan result
+     */
+    private function let_guest_in(\stdClass $f): array {
+        $checkpoints = checkpoint_service::get_checkpoints((int) $f->confcheckin->id);
+        $token = pass_service::get_token((int) $f->confcheckin->id, (int) $f->guest->id);
+        return scan_service::scan($f->cm, $f->confcheckin, (int) reset($checkpoints)->id, $token, (int) $f->organiser->id);
+    }
+
+    /**
+     * Once the guest is in, sponsor staff can no longer undo, though within the 30 minutes: the
+     * ticket and the entry stay, and a rescan offers no undo (owner, 2026-12-24: "let only an
+     * organizer undo a ticket once the guest is in"; the undo erased the entry).
+     */
+    public function test_staff_cannot_undo_once_the_guest_is_in(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_fixture();
+        $this->grant($f, (int) $f->guest->id, (int) $f->staff->id);
+        $this->assertSame('admitted', $this->let_guest_in($f)['outcome']);
+
+        $result = $this->undo($f, (int) $f->guest->id, (int) $f->staff->id);
+        $this->assertSame(['alreadyin', 'red', false], [$result['outcome'], $result['colour'], $result['canundo']]);
+        $this->assertTrue($DB->record_exists('confcheckin_ticket', ['userid' => $f->guest->id]));
+        $this->assertTrue($DB->record_exists('confcheckin_scan', ['userid' => $f->guest->id, 'outcome' => 'admitted']));
+
+        $again = $this->grant($f, (int) $f->guest->id, (int) $f->staff->id);
+        $this->assertSame(['already', false], [$again['outcome'], $again['canundo']]);
+    }
+
+    /**
+     * An organiser can still undo then, after a warning: the first undo changes nothing and says
+     * the entry goes too, and the confirmed one takes back the ticket and the entry.
+     */
+    public function test_organiser_undoes_after_a_warning_once_the_guest_is_in(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_fixture();
+        $this->grant($f, (int) $f->guest->id, (int) $f->staff->id);
+        $this->let_guest_in($f);
+        $organiser = (int) $f->organiser->id;
+
+        $warning = $this->undo($f, (int) $f->guest->id, $organiser);
+        $this->assertSame(['confirmundo', 'amber', true], [$warning['outcome'], $warning['colour'], $warning['canundo']]);
+        $this->assertTrue($DB->record_exists('confcheckin_ticket', ['userid' => $f->guest->id]));
+
+        $token = pass_service::get_token((int) $f->confcheckin->id, (int) $f->guest->id);
+        $undone = sponsor_grant::undo($f->cm, $f->confcheckin, $f->sponsor, $token, $organiser, true);
+        $this->assertSame('undone', $undone['outcome']);
+        $this->assertFalse($DB->record_exists('confcheckin_ticket', ['userid' => $f->guest->id]));
+        $this->assertFalse($DB->record_exists('confcheckin_scan', ['userid' => $f->guest->id]));
+    }
+
+    /**
+     * Confirming is for organisers: sponsor staff who send it are still refused.
+     */
+    public function test_staff_cannot_confirm_an_undo(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_fixture();
+        $this->grant($f, (int) $f->guest->id, (int) $f->staff->id);
+        $this->let_guest_in($f);
+        $token = pass_service::get_token((int) $f->confcheckin->id, (int) $f->guest->id);
+        $result = sponsor_grant::undo($f->cm, $f->confcheckin, $f->sponsor, $token, (int) $f->staff->id, true);
+        $this->assertSame('alreadyin', $result['outcome']);
+        $this->assertTrue($DB->record_exists('confcheckin_ticket', ['userid' => $f->guest->id]));
+    }
+
+    /**
+     * Separate groups do not limit a sponsor (owner, 2026-12-24: "obey groups everywhere except
+     * for sponsors"): staff give and undo a ticket for a guest of another group.
+     */
+    public function test_sponsor_staff_are_exempt_from_groups(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_fixture();
+        $gen = $this->getDataGenerator();
+        foreach ([$f->staff, $f->guest] as $user) {
+            $group = $gen->create_group(['courseid' => $f->course->id]);
+            $gen->create_group_member(['groupid' => $group->id, 'userid' => $user->id]);
+        }
+        $DB->set_field('course_modules', 'groupmode', SEPARATEGROUPS, ['id' => $f->cm->id]);
+        $f->cm = get_coursemodule_from_id('confcheckin', $f->cm->id, 0, false, MUST_EXIST);
+        $context = \context_module::instance($f->cm->id);
+        $this->assertFalse(
+            instance_helper::can_access_holder($f->cm, $context, (int) $f->guest->id, (int) $f->staff->id)
+        );
+
+        $this->assertSame('granted', $this->grant($f, (int) $f->guest->id, (int) $f->staff->id)['outcome']);
+        $this->assertSame('undone', $this->undo($f, (int) $f->guest->id, (int) $f->staff->id)['outcome']);
+    }
 }

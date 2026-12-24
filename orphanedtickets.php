@@ -52,13 +52,18 @@ $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('orphaned
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
 
+// In separate groups, only the holders the viewer can reach (owner, 2026-12-24: "obey groups
+// everywhere except for sponsors").
+$orphaned = ticket_service::find_orphaned_tickets((int) $confcheckin->id, $cm, (int) $USER->id);
+
 if ($revokeid) {
     require_sesskey();
 
-    $ticket = $DB->get_record('confcheckin_ticket', ['id' => $revokeid, 'confcheckin' => $confcheckin->id]);
-    if (!$ticket) {
+    // Only a ticket this page lists for this viewer: of this activity, orphaned, in their groups.
+    if (!isset($orphaned[$revokeid])) {
         throw new \moodle_exception('error:invalidticket', 'confcheckin');
     }
+    $ticket = $orphaned[$revokeid]['ticket'];
 
     $ticketuser = \core_user::get_user((int) $ticket->userid);
     $username = $ticketuser ? s(fullname($ticketuser)) : '?';
@@ -82,8 +87,10 @@ if ($revokeid) {
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('orphanedtickets', 'confcheckin'), $PAGE->activityheader->get_heading_level());
 echo html_writer::tag('p', get_string('orphanedtickets_help', 'confcheckin'));
-
-$orphaned = ticket_service::find_orphaned_tickets((int) $confcheckin->id);
+if (instance_helper::restricted_group_ids($cm, $context, (int) $USER->id) !== null) {
+    // Someone who left the group is just who this viewer can no longer see.
+    echo $OUTPUT->notification(get_string('orphanedticketsgroups', 'confcheckin'), 'info');
+}
 
 if (!$orphaned) {
     echo $OUTPUT->notification(get_string('noorphanedtickets', 'confcheckin'), 'info');

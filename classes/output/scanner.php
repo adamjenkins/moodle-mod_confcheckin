@@ -27,6 +27,9 @@ use html_writer;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class scanner {
+    /** @var string The user preference that keeps the "Mute sound" choice on every device. */
+    public const MUTE_PREFERENCE = 'mod_confcheckin_scannermuted';
+
     /**
      * Loads the scanner: at a checkpoint, or for a sponsor.
      *
@@ -59,13 +62,17 @@ class scanner {
 
         $html .= html_writer::start_div('mod_confcheckin-scanner', ['id' => 'mod_confcheckin-scanner-root']);
 
-        // Mutes the success beep only (user request, 2026-07-08); the visual flash/checkmark
-        // below are silent regardless, so nothing else needs to respect this.
+        // Mutes the result sounds (user request, 2026-07-08); the visual flash/checkmark below
+        // are silent regardless, so nothing else needs to respect this. The choice is a user
+        // preference, ticked here and saved by amd/src/scanner.js: kept in the browser it was
+        // lost at every cache purge and login (2026-12-24). autocomplete=off: Firefox would
+        // otherwise put back the box's state from before a reload.
         $html .= html_writer::start_tag('label', ['class' => 'mod_confcheckin-scanner-mutelabel']);
         $html .= html_writer::empty_tag('input', [
             'type'  => 'checkbox',
             'class' => 'mod_confcheckin-scanner-mute',
-        ]);
+            'autocomplete' => 'off',
+        ] + (get_user_preferences(self::MUTE_PREFERENCE, 0) ? ['checked' => 'checked'] : []));
         $html .= ' ' . get_string('mutescansound', 'confcheckin');
         $html .= html_writer::end_tag('label');
 
