@@ -37,6 +37,26 @@ Feature: The Conference check-in page offers each role its own actions
     And I should not see "Check-in report"
     And I should not see "Print all badges (one PDF, by last name)"
 
+  Scenario: A ticket holder sees their QR code first, and someone without a ticket sees none
+    Given the following "users" exist:
+      | username | firstname | lastname | email           |
+      | ann      | Ann       | Cole     | ann@example.com |
+    And the following "course enrolments" exist:
+      | user | course | role    |
+      | ann  | MOOT27 | student |
+    And the following "mod_confcheckin > ticket types" exist:
+      | confcheckin | name     |
+      | cc1         | Attendee |
+    And the following "mod_confcheckin > tickets" exist:
+      | tickettype | user |
+      | Attendee   | ann  |
+    When I am on the "cc1" "Activity" page logged in as "ann"
+    Then "//img[@alt='Your QR code']" "xpath_element" should appear before "Buy or claim a ticket" "link"
+    And I should see "Show this QR code to the staff at check-in."
+    And I am on the "cc1" "Activity" page logged in as "student1"
+    And I should see "Buy or claim a ticket"
+    And "//img[@alt='Your QR code']" "xpath_element" should not exist
+
   Scenario: A teacher sets a template's page size and margin
     Given I am on the "cc1" "Activity" page logged in as "teacher1"
     And I follow "Manage badge/ticket/receipt/certificate templates"

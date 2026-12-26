@@ -219,11 +219,11 @@ class placeholder {
             'institution'       => s(trim((string) ($user->institution ?? ''))),
             'department'        => s(trim((string) ($user->department ?? ''))),
             'tickettype'        => format_string($tickettype->name),
-            'cost'              => s(\core_payment\helper::get_cost_as_string((float) $tickettype->price, $tickettype->currency)),
+            'cost'              => s(receipt_service::cost_string($ticket, $tickettype)),
             'confcheckinname'   => format_string($confcheckin->name),
             'coursefullname'    => format_string($course->fullname),
             'courseshortname'   => format_string($course->shortname),
-            'origin'            => get_string('origin:' . $ticket->origin, 'confcheckin'),
+            'origin'            => s(get_string('origin:' . $ticket->origin, 'confcheckin')),
             'qrtoken'           => s($qrtoken),
             'ticketid'          => isset($ticket->id) ? (string) (int) $ticket->id : '',
             'ticketdate'        => !empty($ticket->timecreated)
@@ -586,6 +586,17 @@ class placeholder {
      * @return string An `<img>` tag with the QR code as an inline base64 PNG
      */
     public static function qr_image_tag(string $qrtoken, int $px = 120): string {
+        return '<img src="' . self::qr_data_uri($qrtoken) . '" alt="" style="width:' . $px . 'px;height:' . $px . 'px;" />';
+    }
+
+    /**
+     * The QR code of a pass token as a PNG data: URI.
+     *
+     * @param string $qrtoken The confcheckin_pass.token value to encode
+     * @param int $scale Pixels a module: 4 in the PDFs, more on a screen
+     * @return string
+     */
+    public static function qr_data_uri(string $qrtoken, int $scale = 4): string {
         global $CFG;
         require_once($CFG->libdir . '/classes/qrcode.php');
 
@@ -596,13 +607,12 @@ class placeholder {
         mt_srand(crc32($qrtoken));
         try {
             $qrcode = new \core_qrcode($qrtoken);
-            $png = $qrcode->getBarcodePngData(4, 4);
+            $png = $qrcode->getBarcodePngData($scale, $scale);
         } finally {
             mt_srand();
         }
 
-        return '<img src="data:image/png;base64,' . base64_encode($png)
-            . '" alt="" style="width:' . $px . 'px;height:' . $px . 'px;" />';
+        return 'data:image/png;base64,' . base64_encode($png);
     }
 
     /**

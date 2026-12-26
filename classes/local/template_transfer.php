@@ -115,11 +115,12 @@ class template_transfer {
             if ($errors) {
                 throw new \moodle_exception('error:templatesettings', 'confcheckin', '', implode(' ', $errors));
             }
-            $content = self::change_delimiters(
-                template_service::clean_html((string) $template['content']),
+            // Cleaned last: the file chooses its delimiters, and swapping them could take clean HTML apart.
+            $content = template_service::clean_html(self::change_delimiters(
+                (string) $template['content'],
                 $data['delimiterstart'] ?? null,
                 $data['delimiterend'] ?? null
-            );
+            ));
             foreach (placeholder::names_in($content) as $name) {
                 if (preg_match('/^ticket_symbol_([0-9]{1,18})$/', $name, $match)) {
                     $used[(int) $match[1]] = ['name' => '', 'markertext' => ''];
@@ -220,11 +221,15 @@ class template_transfer {
      * @param string $content Template HTML
      * @param mixed $start The file's opening delimiter
      * @param mixed $end The file's closing delimiter
-     * @return string
+     * @return string Not cleaned
+     * @throws \moodle_exception for a delimiter this plugin's settings would not accept
      */
     private static function change_delimiters(string $content, $start, $end): string {
         if (!is_string($start) || !is_string($end) || $start === '' || $end === '') {
             return $content;
+        }
+        if (!preg_match(placeholder::DELIMITER_PATTERN, $start) || !preg_match(placeholder::DELIMITER_PATTERN, $end)) {
+            throw new \moodle_exception('error:templatefile', 'confcheckin');
         }
         if ($start === placeholder::delimiter_start() && $end === placeholder::delimiter_end()) {
             return $content;

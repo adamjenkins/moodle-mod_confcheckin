@@ -243,4 +243,59 @@ final class template_service_test extends advanced_testcase {
             }
         }
     }
+
+    /**
+     * The names of the attributes a browser would give the elements of some HTML.
+     *
+     * @param string $html
+     * @return string[]
+     */
+    private static function attributes(string $html): array {
+        $document = new \DOMDocument();
+        @$document->loadHTML('<?xml encoding="UTF-8"><body>' . $html . '</body>');
+        $names = [];
+        foreach ((new \DOMXPath($document))->query('//body//@*') as $attribute) {
+            $names[] = $attribute->nodeName;
+        }
+        return array_values(array_unique($names));
+    }
+
+    /**
+     * A kept image inside another tag's attribute cannot end that attribute (security review,
+     * 2026-12-26: it gave the tag an event handler), and images and page breaks in the text stay.
+     */
+    public function test_clean_html_keeps_nothing_inside_a_tag(): void {
+        $attack = '<p title=\'javascript:alert(document.domain)//<img src="data:image/png;base64,/onmouseover=location=title//">'
+            . '\'>hover me</p>';
+        $clean = template_service::clean_html($attack);
+        $this->assertStringContainsString('hover me', $clean);
+        // Not read back with DOMDocument: unlike a browser, it does not start an attribute after a "/".
+        $this->assertStringNotContainsString('onmouseover', $clean);
+
+        $break = template_service::clean_html('<p title=\'a<br pagebreak="true" />b\'>text</p>');
+        $this->assertStringNotContainsString('pagebreak', $break);
+
+        $good = '<p>a &gt; b <img src="data:image/png;base64,iVBORw0KGgo=" width="20mm" alt="" /></p>'
+            . '<br pagebreak="true" /><p>c</p>';
+        $this->assertSame($good, template_service::clean_html($good));
+    }
+
+    /**
+     * A file's delimiters are swapped before its HTML is cleaned, so they cannot take the HTML apart
+     * afterwards (security review, 2026-12-26), and delimiters this site would not accept are refused.
+     */
+    public function test_parse_cleans_after_changing_delimiters(): void {
+        $this->resetAfterTest();
+        $file = json_decode(file_get_contents(__DIR__ . '/../fixtures/templates.json'), true);
+        $file['delimiterstart'] = '"';
+        $file['delimiterend'] = '+';
+        $file['templates']['ticket']['content'] = '<p title="x+ onmouseover=alert(document.domain) y">hover me</p>';
+        $content = template_transfer::parse(json_encode($file))['templates']['ticket']['content'];
+        $this->assertStringContainsString('hover me', $content);
+        $this->assertNotContains('onmouseover', self::attributes($content));
+
+        $file['delimiterstart'] = 'too long to be one';
+        $this->expectExceptionMessage(get_string('error:templatefile', 'confcheckin'));
+        template_transfer::parse(json_encode($file));
+    }
 }

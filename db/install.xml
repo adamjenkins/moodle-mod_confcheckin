@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/confcheckin/db" VERSION="2026070801" COMMENT="XMLDB file for Moodle mod/confcheckin"
+<XMLDB PATH="mod/confcheckin/db" VERSION="20261226" COMMENT="XMLDB file for Moodle mod/confcheckin"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd">
   <TABLES>
@@ -51,7 +51,7 @@
         <KEY NAME="confcheckin" TYPE="foreign" FIELDS="confcheckin" REFTABLE="confcheckin" REFFIELDS="id"/>
       </KEYS>
     </TABLE>
-    <TABLE NAME="confcheckin_ticket" COMMENT="An issued ticket: one row per attendee per confcheckin instance. At most one active ticket per user per instance is a reasonable business rule but is deliberately NOT enforced via a DB unique constraint here, since a later phase may need to allow re-purchase after a refund/cancellation. This table does NOT itself store payment amount/status -- that lives in core_payment's own {payments} table, linked back via that subsystem's component/paymentarea/itemid convention. Phase 4.3 decision: component = mod_confcheckin, paymentarea = 'tickettype', itemid = confcheckin_tickettype.id (the ticket type being bought, NOT a pre-created pending ticket row -- unlike some payable models, nothing is inserted into this table until classes/payment/service_provider.php::deliver_order() runs after a successful payment, matching enrol_fee's pattern of only calling enrol_user() in deliver_order() rather than pre-creating a pending enrolment).">
+    <TABLE NAME="confcheckin_ticket" COMMENT="An issued ticket: one row per attendee per confcheckin instance. At most one active ticket per user per instance is a reasonable business rule but is deliberately NOT enforced via a DB unique constraint here, since a later phase may need to allow re-purchase after a refund/cancellation. The payment itself lives in core_payment's own {payments} table; a bought ticket keeps a copy of the amount, for its receipt, and the payment's id. The payment is linked back via that subsystem's component/paymentarea/itemid convention. Phase 4.3 decision: component = mod_confcheckin, paymentarea = 'tickettype', itemid = confcheckin_tickettype.id (the ticket type being bought, NOT a pre-created pending ticket row -- unlike some payable models, nothing is inserted into this table until classes/payment/service_provider.php::deliver_order() runs after a successful payment, matching enrol_fee's pattern of only calling enrol_user() in deliver_order() rather than pre-creating a pending enrolment).">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
         <FIELD NAME="confcheckin" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin table"/>
@@ -63,6 +63,10 @@
         <FIELD NAME="note" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false" COMMENT="A note the door staff wrote when issuing a door ticket (origin door), else null"/>
         <FIELD NAME="sponsorid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="The sponsor (confcheckin_sponsor.id) who gave this guest ticket (origin sponsor), else null"/>
         <FIELD NAME="grantedby" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="The sponsor staff member who gave this guest ticket, else null"/>
+        <FIELD NAME="paidamount" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="What was paid for a bought ticket (decimal string, as payments.amount), else null. A receipt prints it; when null, the ticket type's current price"/>
+        <FIELD NAME="paidcurrency" TYPE="char" LENGTH="3" NOTNULL="false" SEQUENCE="false" COMMENT="The currency of paidamount, else null"/>
+        <FIELD NAME="paymentid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="The core payments.id of the purchase, else null. Not carried by a backup"/>
+        <FIELD NAME="paidmanual" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1 when someone corrected paidamount by hand (receiptamounts.php)"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>

@@ -95,6 +95,8 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
 
         $data = (object) $data;
         $data->course = $this->get_courseid();
+        $data->name = clean_param((string) $data->name, PARAM_TEXT);
+        $data->walkincertificate = empty($data->walkincertificate) ? 0 : 1;
 
         $newitemid = $DB->insert_record('confcheckin', $data);
         $this->apply_activity_instance($newitemid);
@@ -203,6 +205,16 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $data = (object) $data;
         $data->confcheckin = $this->get_new_parentid('confcheckin');
 
+        // One template of each known type: a second would break the unique index and stop the restore.
+        if (
+            !in_array($data->templatetype ?? '', \mod_confcheckin\local\pdf_generator::VALID_TYPES, true)
+            || $DB->record_exists('confcheckin_template', [
+                'confcheckin' => $data->confcheckin, 'templatetype' => $data->templatetype,
+            ])
+        ) {
+            return;
+        }
+
         // The template editor is trusted (managetemplates carries RISK_XSS); a backup file
         // is not, so its HTML is cleaned like any other untrusted HTML (preflight 3a,
         // 2026-12-05). The default templates come through unchanged.
@@ -263,6 +275,23 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $data->grantedby = empty($data->grantedby) ? null : ($this->get_mappingid('user', $data->grantedby) ?: null);
         // The door note as the scanner's web service cleans it: plain text, up to 255 characters.
         $data->note = self::clean_line($data->note ?? '') ?: null;
+        // The origin is printed and decides who gets a receipt: only the ones the plugin writes.
+        if (!in_array($data->origin ?? '', \mod_confcheckin\local\ticket_service::ORIGINS, true)) {
+            $data->origin = 'free';
+        }
+        // The amount paid, checked as receipt_amount_form does; one that is not valid is left out, and
+        // the receipt then prints the ticket type's price. The payment itself is never in a backup.
+        $data->paymentid = null;
+        $data->paidmanual = empty($data->paidmanual) ? 0 : 1;
+        $amount = (string) ($data->paidamount ?? '');
+        $currency = (string) ($data->paidcurrency ?? '');
+        if ($data->origin === 'purchase' && !\mod_confcheckin\local\receipt_service::amount_errors($amount, $currency)) {
+            $data->paidamount = \mod_confcheckin\local\receipt_service::format_amount((float) confcheckin_parse_price($amount));
+        } else {
+            $data->paidamount = null;
+            $data->paidcurrency = null;
+            $data->paidmanual = 0;
+        }
 
         $newitemid = $DB->insert_record('confcheckin_ticket', $data);
         $this->set_mapping('confcheckin_ticket', $oldid, $newitemid);

@@ -34,6 +34,7 @@ use mod_confcheckin\form\tickettype_form;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\marker;
 use mod_confcheckin\local\placeholder;
+use mod_confcheckin\local\receipt_service;
 use mod_confcheckin\local\ticket_service;
 use mod_confcheckin\table\tickettypes_table;
 
@@ -408,6 +409,11 @@ echo $OUTPUT->heading(
     $editid ? get_string('edittickettype', 'confcheckin') : get_string('addtickettype', 'confcheckin'),
     $headinglevel + 1
 );
+$unrecorded = $edittickettype ? receipt_service::count_unrecorded((int) $edittickettype->id) : 0;
+if ($unrecorded) {
+    // Bought before amounts were stored: these receipts still follow the price below.
+    echo $OUTPUT->notification(get_string('unrecordedamounts', 'confcheckin', $unrecorded), 'warning');
+}
 $tickettypeform->display();
 
 echo $OUTPUT->footer();

@@ -86,7 +86,8 @@ class get_tickettypes extends external_api {
                 $row[$field] = (int) $type->$field;
             }
             foreach (self::OPTIONAL as $field) {
-                $row[$field] = empty($type->$field) ? null : (int) $type->$field;
+                // A capacity of 0 is sold out, not unlimited.
+                $row[$field] = $type->$field === null ? null : (int) $type->$field;
             }
             $result[] = $row;
         }
@@ -112,7 +113,7 @@ class get_tickettypes extends external_api {
             'presenteronly'      => new external_value(PARAM_BOOL, 'Whether only presenters may get it'),
             'sortorder'          => new external_value(PARAM_INT, 'The display order'),
             'soldcount'          => new external_value(PARAM_INT, 'How many tickets of it exist'),
-            'capacity'           => $optional('How many there can be; null for no limit'),
+            'capacity'           => $optional('How many there can be; 0 for sold out, null for no limit'),
             'maxperuser'         => $optional('How many one person can hold; null for no limit'),
             'validfrom'          => $optional('Available from this time; null for no start'),
             'validto'            => $optional('Available until this time; null for no end'),

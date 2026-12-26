@@ -676,6 +676,95 @@ final class restore_confcheckin_test extends \restore_date_testcase {
     }
 
     /**
+     * A bought ticket keeps the amount paid, and that it was corrected by hand, but not the payment's
+     * number, which means nothing in the copy; an amount no form would accept is left out.
+     */
+    public function test_amount_paid_survives_restore(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin');
+        $typeid = (int) $generator->create_tickettype(['confcheckin' => $confcheckin->id, 'name' => 'Full'])->id;
+        $rows = [
+            'purchase'  => ['paidamount' => '5000.00', 'paidcurrency' => 'JPY', 'paidmanual' => 1, 'paymentid' => 12],
+            'badamount' => ['paidamount' => '<b>1</b>', 'paidcurrency' => 'JPY'],
+            'badmoney'  => ['paidamount' => '5', 'paidcurrency' => 'ZZZ'],
+        ];
+        foreach ($rows as $lastname => $fields) {
+            $user = $this->getDataGenerator()->create_and_enrol($course, 'student', ['lastname' => $lastname]);
+            $ticket = $generator->create_ticket(['tickettypeid' => $typeid, 'userid' => $user->id, 'origin' => 'purchase']);
+            $DB->update_record('confcheckin_ticket', (object) (['id' => $ticket->id] + $fields));
+        }
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $restored = $DB->get_records_sql(
+            "SELECT u.lastname, t.paidamount, t.paidcurrency, t.paidmanual, t.paymentid
+               FROM {confcheckin_ticket} t
+               JOIN {confcheckin} c ON c.id = t.confcheckin
+               JOIN {user} u ON u.id = t.userid
+              WHERE c.course = ?",
+            [$newcourseid]
+        );
+        $values = static fn (string $name): array => [
+            $restored[$name]->paidamount, $restored[$name]->paidcurrency, (int) $restored[$name]->paidmanual,
+            $restored[$name]->paymentid,
+        ];
+        $this->assertSame(['5000.00', 'JPY', 1, null], $values('purchase'));
+        $this->assertSame([null, null, 0, null], $values('badamount'));
+        $this->assertSame([null, null, 0, null], $values('badmoney'));
+    }
+
+    /**
+     * A ticket's origin is printed, so only the ones the plugin writes are restored (security review,
+     * 2026-12-26). Any other becomes free, which gives no receipt.
+     */
+    public function test_restore_checks_ticket_origin(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin');
+        $typeid = (int) $generator->create_tickettype(['confcheckin' => $confcheckin->id, 'name' => 'Full'])->id;
+        foreach (['<script src=//a.bc>', 'door'] as $origin) {
+            $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+            $generator->create_ticket(['tickettypeid' => $typeid, 'userid' => $user->id, 'origin' => $origin]);
+        }
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $newid = $DB->get_field('confcheckin', 'id', ['course' => $newcourseid], MUST_EXIST);
+        $origins = $DB->get_fieldset('confcheckin_ticket', 'origin', ['confcheckin' => $newid]);
+        sort($origins);
+        $this->assertSame(['door', 'free'], $origins);
+    }
+
+    /**
+     * Restore keeps only templates of a type the plugin has, and cleans the activity's name and its
+     * certificate setting as the form does (pre-flight 3a, 2026-12-26).
+     */
+    public function test_restore_checks_template_type_and_activity_fields(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $DB->update_record('confcheckin', (object) [
+            'id' => $confcheckin->id, 'name' => 'Moot <script>alert(1)</script>tickets', 'walkincertificate' => 7,
+        ]);
+        foreach (['badge', 'nosuchtype'] as $type) {
+            $DB->insert_record('confcheckin_template', (object) [
+                'confcheckin' => $confcheckin->id, 'templatetype' => $type, 'content' => '<p>x</p>',
+                'contentformat' => FORMAT_HTML, 'timecreated' => time(), 'timemodified' => time(),
+            ]);
+        }
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $new = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
+        $this->assertSame(['badge'], $DB->get_fieldset('confcheckin_template', 'templatetype', ['confcheckin' => $new->id]));
+        $this->assertStringNotContainsString('<script', $new->name);
+        $this->assertSame(1, (int) $new->walkincertificate);
+    }
+
+    /**
      * Table and cell sizes in mm, or in part per cents, come back as they were (bug, 2026-12-26:
      * a restored badge lost its fixed-height areas, and its 9.09% margins became 9%).
      */

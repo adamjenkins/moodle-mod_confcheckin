@@ -193,7 +193,7 @@ class service_provider implements \core_payment\local\callback\service_provider 
         [$tickettype, $confcheckin] = self::get_tickettype_and_instance($paymentarea, $itemid);
 
         try {
-            ticket_service::issue_purchased_ticket((int) $confcheckin->id, (int) $tickettype->id, $userid);
+            ticket_service::issue_purchased_ticket((int) $confcheckin->id, (int) $tickettype->id, $userid, $paymentid);
             return true;
         } catch (\moodle_exception $e) {
             return false;

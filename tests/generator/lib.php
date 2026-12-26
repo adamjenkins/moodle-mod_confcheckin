@@ -124,10 +124,10 @@ class mod_confcheckin_generator extends testing_module_generator {
     }
 
     /**
-     * Creates a free ticket of a type for a user, checked in when checkedin is set
+     * Creates a ticket of a type for a user, free unless origin says otherwise, checked in when checkedin is set
      * (Behat: "the following "mod_confcheckin > tickets" exist").
      *
-     * @param array|\stdClass $record tickettypeid, userid and optionally checkedin (0/1)
+     * @param array|\stdClass $record tickettypeid, userid and optionally origin and checkedin (0/1)
      * @return \stdClass The ticket record
      */
     public function create_ticket($record): \stdClass {
@@ -139,7 +139,7 @@ class mod_confcheckin_generator extends testing_module_generator {
             'confcheckin'  => $tickettype->confcheckin,
             'tickettypeid' => $tickettype->id,
             'userid'       => (int) $record['userid'],
-            'origin'       => 'free',
+            'origin'       => $record['origin'] ?? 'free',
             'promocodeid'  => null,
             'qrtoken'      => \mod_confcheckin\local\ticket_service::generate_qrtoken(),
             'timecreated'  => time(),

@@ -34,6 +34,7 @@ class behat_mod_confcheckin extends behat_base {
      * | Type         | Identifier meaning            | Description                          |
      * | Sponsor page | Activity idnumber or its name | Where sponsor staff give guest tickets |
      * | Templates page | Activity idnumber or its name | Where the PDF templates are edited |
+     * | Receipt amounts page | Activity idnumber or its name | Where a receipt's amount is corrected |
      *
      * @param string $type Which type of page this is, e.g. 'Sponsor page'
      * @param string $identifier The activity's idnumber or name
@@ -45,6 +46,7 @@ class behat_mod_confcheckin extends behat_base {
         return match (strtolower($type)) {
             'sponsor page' => new moodle_url('/mod/confcheckin/sponsor.php', ['id' => $cm->id]),
             'templates page' => new moodle_url('/mod/confcheckin/templates.php', ['id' => $cm->id]),
+            'receipt amounts page' => new moodle_url('/mod/confcheckin/receiptamounts.php', ['id' => $cm->id]),
             default => throw new Exception("Unrecognised confcheckin page type '{$type}'."),
         };
     }

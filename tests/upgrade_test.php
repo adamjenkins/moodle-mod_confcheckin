@@ -207,4 +207,71 @@ final class upgrade_test extends advanced_testcase {
         $this->assertArrayHasKey('sponsorid', $columns);
         $this->assertArrayHasKey('grantedby', $columns);
     }
+
+    /**
+     * 2026122601 stores what was paid on tickets bought before, where one payment fits one ticket;
+     * where it is not clear, nothing is stored. A second run changes nothing.
+     */
+    public function test_2026122601_stores_what_was_paid(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/confcheckin/db/upgrade.php');
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin');
+        $typeid = (int) $generator->create_tickettype(['confcheckin' => $confcheckin->id, 'name' => 'Full'])->id;
+        $payments = $this->getDataGenerator()->get_plugin_generator('core_payment');
+        $accountid = $payments->create_payment_account(['gateways' => 'paypal'])->get('id');
+        $now = time() - DAYSECS;
+
+        $buy = function (
+            array $paytimes,
+            array $tickettimes,
+            string $origin = 'purchase'
+        ) use (
+            $generator,
+            $payments,
+            $accountid,
+            $typeid,
+            $DB
+        ): array {
+            $userid = $this->getDataGenerator()->create_user()->id;
+            foreach ($paytimes as $i => $time) {
+                $payments->create_payment([
+                    'accountid' => $accountid, 'component' => 'mod_confcheckin', 'paymentarea' => 'tickettype',
+                    'itemid' => $typeid, 'userid' => $userid, 'amount' => (string) (5000 + $i), 'currency' => 'JPY',
+                    'timecreated' => $time, 'timemodified' => $time,
+                ]);
+            }
+            $ids = [];
+            foreach ($tickettimes as $time) {
+                $ticket = $generator->create_ticket(['tickettypeid' => $typeid, 'userid' => $userid, 'origin' => $origin]);
+                $DB->set_field('confcheckin_ticket', 'timecreated', $time, ['id' => $ticket->id]);
+                $ids[] = (int) $ticket->id;
+            }
+            return $ids;
+        };
+        $expected = [
+            $buy([$now], [$now + 2])[0]                 => '5000.00',
+            $buy([$now, $now + 60], [$now + 61])[0]     => null, // Two payments could be this ticket's.
+            $buy([$now - DAYSECS], [$now])[0]           => null, // Too long before.
+            $buy([$now + 5], [$now])[0]                 => null, // Paid after it was made.
+            $buy([], [$now])[0]                         => null,
+            $buy([$now], [$now], 'grant')[0]            => null,
+        ];
+        // Bought twice, a day apart: each its own payment.
+        [$first, $second] = $buy([$now, $now + DAYSECS], [$now + 1, $now + DAYSECS + 1]);
+        $expected += [$first => '5000.00', $second => '5001.00'];
+
+        foreach ([1, 2] as $run) {
+            set_config('version', 2026122600, 'mod_confcheckin');
+            $this->assertTrue(xmldb_confcheckin_upgrade(2026122600));
+            $stored = $DB->get_records_menu('confcheckin_ticket', ['tickettypeid' => $typeid], 'id', 'id, paidamount');
+            ksort($expected);
+            $this->assertSame($expected, $stored, "Run $run");
+        }
+        $this->assertNotNull($DB->get_field('confcheckin_ticket', 'paymentid', ['id' => $first]));
+    }
 }

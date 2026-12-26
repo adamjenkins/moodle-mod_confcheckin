@@ -672,10 +672,10 @@ class pdf_generator {
 
     /**
      * Fetches a remote template image through Moodle's \curl (so the site's curl
-     * security settings apply, redirects included) and returns it as a data: URI, or
+     * security settings apply) and returns it as a data: URI, or
      * null if it is blocked, fails, is too large or is not a PNG, JPEG or GIF. Cached
      * per request: the bulk badge ZIP (badges.php) renders the same template once per
-     * ticket.
+     * ticket. A redirect is followed only to a host is_allowed_image_host() accepts too.
      *
      * @param string $url An http(s) URL
      * @return string|null
@@ -691,13 +691,22 @@ class pdf_generator {
         }
 
         $datauri = '';
-        $curl = new \curl();
-        $content = $curl->get($url, [], [
-            'CURLOPT_TIMEOUT'        => 10,
-            'CURLOPT_CONNECTTIMEOUT' => 5,
-            'CURLOPT_MAXFILESIZE'    => self::MAX_REMOTE_IMAGE_BYTES,
-        ]);
-        $httpcode = (int) ($curl->get_info()['http_code'] ?? 0);
+        $target = $url;
+        for ($redirects = 0; $redirects <= 3; $redirects++) {
+            $curl = new \curl();
+            $content = $curl->get($target, [], [
+                'CURLOPT_TIMEOUT'        => 10,
+                'CURLOPT_CONNECTTIMEOUT' => 5,
+                'CURLOPT_MAXFILESIZE'    => self::MAX_REMOTE_IMAGE_BYTES,
+                'CURLOPT_FOLLOWLOCATION' => 0,
+            ]);
+            $info = $curl->get_info();
+            $httpcode = (int) ($info['http_code'] ?? 0);
+            $target = (string) ($info['redirect_url'] ?? '');
+            if (!preg_match('~^https?://~i', $target) || !self::is_allowed_image_host($target)) {
+                break;
+            }
+        }
         if (
             !$curl->get_errno() && $httpcode === 200 && is_string($content)
             && $content !== '' && strlen($content) <= self::MAX_REMOTE_IMAGE_BYTES

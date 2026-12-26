@@ -439,5 +439,24 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026121504, 'confcheckin');
     }
 
+    if ($oldversion < 2026122601) {
+        // What was paid for a bought ticket, so that a price change does not change old receipts.
+        $table = new xmldb_table('confcheckin_ticket');
+        $fields = [
+            new xmldb_field('paidamount', XMLDB_TYPE_CHAR, '20', null, null, null, null, 'grantedby'),
+            new xmldb_field('paidcurrency', XMLDB_TYPE_CHAR, '3', null, null, null, null, 'paidamount'),
+            new xmldb_field('paymentid', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'paidcurrency'),
+            new xmldb_field('paidmanual', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'paymentid'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        require_once(__DIR__ . '/upgradelib.php');
+        mod_confcheckin_upgrade_store_paid_amounts();
+        upgrade_mod_savepoint(true, 2026122601, 'confcheckin');
+    }
+
     return true;
 }

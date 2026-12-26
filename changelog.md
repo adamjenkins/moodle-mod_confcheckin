@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.3.0] - 2026-12-26
+
+No reported issues or pull requests went into these changes.
+
+### Added
+
+- The activity page shows a ticket holder their QR code first, right after the description. It is the
+  same code as on the badge.
+- *Receipt amounts* page (`receiptamounts.php`): the amount on each bought ticket's receipt, where it
+  comes from, and a form to correct it. New capability `mod/confcheckin:overridereceipt` (managers by
+  default) and event `receipt_amount_changed`, which logs the old and the new amount.
+- `confcheckin_ticket` has the new fields `paidamount`, `paidcurrency`, `paymentid` and `paidmanual`.
+  The upgrade fills them in for tickets already bought where exactly one payment fits the ticket. They
+  are in the privacy export; a backup carries all but the payment id.
+- The ticket type form warns when bought tickets of the type have no stored amount.
+- *Export all templates* and *Import templates*: the four templates, with pictures and page settings,
+  in one JSON file. Imported HTML is cleaned as restored HTML is, and badge markers are matched to
+  the activity's own ticket types.
+- Web services `mod_confcheckin_get_templates`, `mod_confcheckin_save_template` (refuses a change based
+  on an outdated copy), `mod_confcheckin_preview_template` and `mod_confcheckin_get_tickettypes`.
+
+### Changed
+
+- `[[cost]]` prints what was paid for a bought ticket. For any other ticket it still prints the ticket
+  type's price.
+- A picture added in the template editor is stored inside the template. A file that is not a PNG, JPEG
+  or GIF image is left out, with a message.
+
+### Fixed
+
+- A receipt printed the ticket type's current price, so a price change altered old receipts.
+- *Save changes* on the templates page stayed disabled when a template held embedded pictures.
+- A restore removed sizes in millimetres, and rounded down fractional percentages, on template tables.
+- A backup with two templates of one type, or one of an unknown type, stopped the restore.
+- The privacy export left out the promo code a ticket was got with.
+
+### Security
+
+- An embedded image inside another tag's attribute got past the cleaning of restored template HTML and
+  could add an event handler. Needs a crafted backup.
+- A restored ticket's origin was not checked and was printed unescaped on the holder's ticket page.
+  Needs a crafted backup restored with user data.
+- A template image is no longer fetched through a redirect to a host that is not allowed.
+
 ## [0.2.1] - 2026-12-24
 
 No reported issues or pull requests went into these changes.

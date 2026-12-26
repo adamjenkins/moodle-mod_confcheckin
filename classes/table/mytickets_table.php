@@ -53,7 +53,7 @@ class mytickets_table extends array_table {
         $this->add_sortable_row(
             [
                 'tickettype'  => $tickettypename,
-                'origin'      => get_string('origin:' . $ticket->origin, 'confcheckin'),
+                'origin'      => s(get_string('origin:' . $ticket->origin, 'confcheckin')),
                 'timecreated' => userdate($ticket->timecreated),
                 'checkedin'   => $checkedin ? get_string('checkedin', 'confcheckin') : '-',
                 'downloads'   => $downloadshtml,

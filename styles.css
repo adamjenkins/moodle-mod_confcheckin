@@ -233,3 +233,28 @@
     white-space: normal;
     text-align: left;
 }
+
+/* A ticket holder's QR code, first on the activity page. The white edge is the quiet zone a
+   scanner needs, in dark mode too. */
+.mod_confcheckin-pass {
+    width: 18rem;
+    max-width: 100%;
+    margin: 1rem auto 1.5rem;
+}
+
+.mod_confcheckin-pass-qr {
+    display: block;
+    width: 100%;
+    height: auto;
+    padding: 1.75rem;
+    margin-bottom: 0.75rem;
+    background: #fff;
+    border: 1px solid #dee2e6;
+    border-radius: 0.5rem;
+    image-rendering: pixelated;
+}
+
+.mod_confcheckin-pass-name {
+    font-size: 1.25rem;
+    font-weight: 600;
+}

@@ -44,8 +44,8 @@
  * plugin has nothing to annotate/back up there; only the standard intro file area
  * applies, plus each ticket type's marker image (file area 'marker', itemid = the
  * ticket type id, instance configuration like the type itself). Template content
- * itself is a plain rich-text editor field with maxfiles 0
- * (see classes/form/template_form.php) -- no embedded file picker to annotate either.
+ * keeps its images inside its own HTML (template_service.php) -- no file area to annotate either.
+ * A bought ticket carries the amount paid, not its payment id: payments are not in a backup.
  */
 class backup_confcheckin_activity_structure_step extends backup_activity_structure_step {
     /**
@@ -83,6 +83,7 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         $tickets = new backup_nested_element('tickets');
         $ticket = new backup_nested_element('ticket', ['id'], [
             'tickettypeid', 'userid', 'origin', 'promocodeid', 'qrtoken', 'note', 'sponsorid', 'grantedby',
+            'paidamount', 'paidcurrency', 'paidmanual',
             'timecreated', 'timemodified',
         ]);
 

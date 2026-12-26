@@ -167,6 +167,10 @@ final class templates_test extends advanced_testcase {
                 $types[0]['capacity'], $types[0]['placeholder'], $types[0]['groupid'],
             ]
         );
+
+        // A type restored as sold out has a capacity of 0, which is not "no limit".
+        $DB->set_field('confcheckin_tickettype', 'capacity', 0, ['id' => $typeid]);
+        $this->assertSame(0, get_tickettypes::execute((int) $module->cmid)[0]['capacity']);
     }
 
     /**

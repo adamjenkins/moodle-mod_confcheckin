@@ -62,6 +62,9 @@ namespace mod_confcheckin\local;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class ticket_service {
+    /** @var string[] How a ticket can be got (confcheckin_ticket.origin). */
+    public const ORIGINS = ['purchase', 'free', 'promo', 'grant', 'door', 'sponsor'];
+
     /**
      * Database families that support `SELECT ... FOR UPDATE` row locking, which is
      * the mechanism this class relies on for capacity/redemption-count safety.
@@ -338,6 +341,7 @@ class ticket_service {
      * @param int $confcheckinid The confcheckin instance id
      * @param int $tickettypeid The confcheckin_tickettype id (must belong to $confcheckinid)
      * @param int $userid The user id the ticket is issued to
+     * @param int $paymentid The payment core_payment recorded; its amount is stored for the receipt
      * @return \stdClass The newly-inserted confcheckin_ticket record
      * @throws \moodle_exception if the ticket type does not belong to this instance, has no
      *         remaining capacity, or $userid is not eligible (presenteronly / group /
@@ -347,7 +351,12 @@ class ticket_service {
      *         core_payment request from buying an ineligible ticket type that
      *         purchase.php merely hides from the UI
      */
-    public static function issue_purchased_ticket(int $confcheckinid, int $tickettypeid, int $userid): \stdClass {
+    public static function issue_purchased_ticket(
+        int $confcheckinid,
+        int $tickettypeid,
+        int $userid,
+        int $paymentid = 0
+    ): \stdClass {
         global $DB;
 
         $transaction = $DB->start_delegated_transaction();
@@ -376,7 +385,8 @@ class ticket_service {
                 $userid,
                 'purchase',
                 null,
-                $tickettype->addtogroupid !== null ? (int) $tickettype->addtogroupid : null
+                $tickettype->addtogroupid !== null ? (int) $tickettype->addtogroupid : null,
+                receipt_service::paid_fields($tickettype, $paymentid, $userid)
             );
 
             $transaction->allow_commit();
@@ -1131,7 +1141,8 @@ class ticket_service {
      * @param int|null $addtogroupid The ticket type's addtogroupid (user request, 2026-07-07),
      *        or null for no auto-add. Every caller already has the locked ticket type record
      *        in scope, so this is passed rather than re-fetched here.
-     * @param array $extra More fields: note (door tickets), sponsorid and grantedby (guest tickets)
+     * @param array $extra More fields: note (door tickets), sponsorid and grantedby (guest tickets),
+     *        paidamount, paidcurrency and paymentid (bought tickets)
      * @return \stdClass The newly-inserted confcheckin_ticket record
      */
     private static function insert_ticket(
@@ -1156,7 +1167,8 @@ class ticket_service {
             'timecreated'   => $now,
             'timemodified'  => $now,
         ];
-        foreach (array_intersect_key($extra, array_flip(['note', 'sponsorid', 'grantedby'])) as $field => $value) {
+        $extrafields = ['note', 'sponsorid', 'grantedby', 'paidamount', 'paidcurrency', 'paymentid'];
+        foreach (array_intersect_key($extra, array_flip($extrafields)) as $field => $value) {
             $record->$field = $value;
         }
 

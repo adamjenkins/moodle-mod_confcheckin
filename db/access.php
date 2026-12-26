@@ -161,4 +161,15 @@ $capabilities = [
             'manager'        => CAP_ALLOW,
         ],
     ],
+
+    // See and correct the amounts on the receipts of bought tickets. Managers only by default:
+    // it changes what a document about money says.
+    'mod/confcheckin:overridereceipt' => [
+        'riskbitmask'  => RISK_PERSONAL,
+        'captype'      => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes'   => [
+            'manager' => CAP_ALLOW,
+        ],
+    ],
 ];

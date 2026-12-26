@@ -169,8 +169,8 @@ class template_service {
      *   9.09% to 9%, which moves everything on a badge (2026-12-26).
      *
      * Each kept tag is swapped for a random token and each kept size for a whole number, the rest
-     * goes through clean_text(), and they go back in place. What goes back holds only base64
-     * characters, digits, units and fixed text, so it cannot add markup wherever it lands.
+     * goes through clean_text(), and they go back in place, but only in the text between tags: inside
+     * an attribute a kept tag's quotes would end it and start a new one (security review, 2026-12-26).
      *
      * @param string $html Template HTML
      * @return string Clean HTML
@@ -224,6 +224,12 @@ class template_service {
             clean_text($html, FORMAT_HTML)
         );
 
+        // HTMLPurifier writes a > inside an attribute as &gt;, so this matches whole tags.
+        $html = preg_replace_callback(
+            '/<[^>]*>/',
+            static fn (array $match): string => str_replace(array_keys($kept), '', $match[0]),
+            $html
+        );
         return strtr($html, $kept);
     }
 

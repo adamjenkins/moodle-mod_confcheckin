@@ -19,7 +19,8 @@ description: |
   - **PDFs:** organiser-edited badge, ticket, receipt and certificate
     templates with placeholders and the holder's QR code (one per person, the
     same on all their tickets), rendered with a bundled Japanese-capable font.
-    Receipts are for bought tickets; certificates become available after
+    Receipts are for bought tickets and print what was paid, which a manager
+    can correct; templates can be exported and imported. Certificates become available after
     check-in. Organisers can download each type as one ZIP.
   - **Checkpoints and scanning:** scan points such as "Conference entry" and
     "Reception", each with the ticket types it admits, once or once a day. The

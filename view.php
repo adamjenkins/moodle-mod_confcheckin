@@ -17,7 +17,7 @@
 /**
  * Main view page for mod_confcheckin.
  *
- * Renders the activity intro plus capability-gated links into every screen this
+ * Renders the activity intro, the viewer's own QR code if they hold a ticket, and capability-gated links into every screen this
  * plugin now has (ticket type/promo code/template management, ticket purchase,
  * bulk badge/ticket/receipt/certificate downloads, the QR scanner). No general
  * "view this activity" capability exists -- plain course-module visibility
@@ -72,6 +72,9 @@ if (!$headershowsintro && trim((string) $confcheckin->intro) !== '') {
     );
 }
 
+// First on the page, so that a ticket holder finds it at once at the door (owner, 2026-12-26).
+echo \mod_confcheckin\output\pass_card::html((int) $confcheckin->id, $USER);
+
 $links = [];
 if (has_capability('mod/confcheckin:purchase', $context)) {
     $links[] = html_writer::link(
@@ -101,6 +104,12 @@ if (has_capability('mod/confcheckin:managetemplates', $context)) {
     $links[] = html_writer::link(
         new moodle_url('/mod/confcheckin/templates.php', ['id' => $cm->id]),
         get_string('managetemplates', 'confcheckin')
+    );
+}
+if (has_capability('mod/confcheckin:overridereceipt', $context)) {
+    $links[] = html_writer::link(
+        new moodle_url('/mod/confcheckin/receiptamounts.php', ['id' => $cm->id]),
+        get_string('receiptamounts', 'confcheckin')
     );
 }
 if (has_capability('mod/confcheckin:downloadbadges', $context)) {

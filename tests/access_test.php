@@ -37,7 +37,8 @@ final class access_test extends advanced_testcase {
      * their check-in state).
      */
     public function test_personal_data_capabilities_are_flagged(): void {
-        foreach (['mod/confcheckin:scancheckin', 'mod/confcheckin:downloadbadges'] as $capability) {
+        $capabilities = ['mod/confcheckin:scancheckin', 'mod/confcheckin:downloadbadges', 'mod/confcheckin:overridereceipt'];
+        foreach ($capabilities as $capability) {
             $info = get_capability_info($capability);
             $this->assertNotNull($info, $capability);
             $this->assertSame(RISK_PERSONAL, ((int) $info->riskbitmask) & RISK_PERSONAL, $capability);

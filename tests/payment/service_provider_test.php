@@ -182,6 +182,56 @@ final class service_provider_test extends advanced_testcase {
     }
 
     /**
+     * A receipt keeps printing what was paid after the ticket type's price changes (bug, 2026-12-26:
+     * it printed the type's price of the day the PDF was made).
+     */
+    public function test_receipt_keeps_the_amount_paid(): void {
+        $this->resetAfterTest();
+        global $DB;
+
+        [$confcheckin, $tickettypeid, $account] = $this->create_fixture();
+        $user = $this->getDataGenerator()->create_user();
+        // With the gateway's surcharge: what was paid is not the price.
+        $paymentid = $this->getDataGenerator()->get_plugin_generator('core_payment')->create_payment([
+            'accountid'   => $account->get('id'),
+            'component'   => 'mod_confcheckin',
+            'paymentarea' => 'tickettype',
+            'itemid'      => $tickettypeid,
+            'amount'      => '102.49',
+            'currency'    => 'USD',
+            'userid'      => $user->id,
+        ]);
+        $this->assertTrue(service_provider::deliver_order('tickettype', $tickettypeid, $paymentid, (int) $user->id));
+        $DB->set_field('confcheckin_tickettype', 'price', '150.00', ['id' => $tickettypeid]);
+
+        $ticket = $DB->get_record('confcheckin_ticket', ['tickettypeid' => $tickettypeid], '*', MUST_EXIST);
+        $tickettype = $DB->get_record('confcheckin_tickettype', ['id' => $tickettypeid], '*', MUST_EXIST);
+        $context = \mod_confcheckin\local\placeholder::build_context($confcheckin, $tickettype, $ticket, $user, 'receipt');
+        $this->assertStringContainsString('102.49', $context['cost']);
+        $this->assertSame($paymentid, (int) $ticket->paymentid);
+    }
+
+    /**
+     * A payment that is not this buyer's for this ticket type is not taken as what they paid.
+     */
+    public function test_another_payment_is_not_recorded(): void {
+        $this->resetAfterTest();
+        global $DB;
+
+        [, $tickettypeid, $account] = $this->create_fixture();
+        $user = $this->getDataGenerator()->create_user();
+        $paymentid = $this->getDataGenerator()->get_plugin_generator('core_payment')->create_payment([
+            'accountid' => $account->get('id'), 'component' => 'mod_confcheckin', 'paymentarea' => 'tickettype',
+            'itemid' => $tickettypeid, 'amount' => '1.00', 'currency' => 'USD',
+            'userid' => $this->getDataGenerator()->create_user()->id,
+        ]);
+        $this->assertTrue(service_provider::deliver_order('tickettype', $tickettypeid, $paymentid, (int) $user->id));
+
+        $ticket = $DB->get_record('confcheckin_ticket', ['tickettypeid' => $tickettypeid], '*', MUST_EXIST);
+        $this->assertSame(['99.50', 'USD', null], [$ticket->paidamount, $ticket->paidcurrency, $ticket->paymentid]);
+    }
+
+    /**
      * deliver_order() returns false (rather than throwing or overselling) when the
      * ticket type's capacity has already been exhausted by the time it runs -- see this
      * class's own docblock for why a rare payment/capacity race degrades this way.

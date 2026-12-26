@@ -502,4 +502,56 @@ final class provider_test extends advanced_testcase {
         $this->assertArrayHasKey($name, $preferences);
         $this->assertSame(get_string('yes'), $preferences[$name]->value);
     }
+
+    /**
+     * Every table's sort preference is exported with that table's name: a new table was missing
+     * from the list (pre-flight, 2026-12-26).
+     */
+    public function test_every_table_preference_has_a_name(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $names = \mod_confcheckin\table\array_table::preference_names();
+        foreach ($names as $name) {
+            set_user_preference($name, json_encode(['sortby' => []]), $user);
+        }
+
+        provider::export_user_preferences((int) $user->id);
+        $exported = (array) writer::with_context(\context_system::instance())->get_user_preferences('mod_confcheckin');
+        $this->assertSame([], array_diff($names, array_keys($exported)));
+        $this->assertStringContainsString(
+            get_string('receiptamounts', 'confcheckin'),
+            $exported[$names['receiptamounts']]->description
+        );
+    }
+
+    /**
+     * What was paid for a ticket, and the promo code it was got with, are exported.
+     */
+    public function test_amount_paid_and_promo_code_are_exported(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin');
+        $typeid = $generator->create_tickettype(['confcheckin' => $module->id, 'name' => 'Full'])->id;
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $ticketid = $generator->create_ticket(['tickettypeid' => $typeid, 'userid' => $user->id, 'origin' => 'purchase'])->id;
+        $promocodeid = $DB->insert_record('confcheckin_promocode', (object) [
+            'confcheckin' => $module->id, 'tickettypeid' => $typeid, 'code' => 'EARLY',
+            'timecreated' => time(), 'timemodified' => time(),
+        ]);
+        $DB->update_record('confcheckin_ticket', (object) [
+            'id' => $ticketid, 'paidamount' => '4500.00', 'paidcurrency' => 'JPY', 'paidmanual' => 1, 'promocodeid' => $promocodeid,
+        ]);
+
+        $context = \context_module::instance($module->cmid);
+        provider::export_user_data(new \core_privacy\local\request\approved_contextlist($user, 'mod_confcheckin', [$context->id]));
+        $data = json_encode(writer::with_context($context)->get_data(
+            [get_string('privacy:metadata:confcheckin_ticket', 'confcheckin')]
+        ));
+        foreach (['"paidamount":"4500.00"', '"paidcurrency":"JPY"', '"promocode":"EARLY"'] as $expected) {
+            $this->assertStringContainsString($expected, $data);
+        }
+    }
 }

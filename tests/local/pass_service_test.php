@@ -29,6 +29,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 #[CoversClass(pass_service::class)]
+#[CoversClass(\mod_confcheckin\output\pass_card::class)]
 final class pass_service_test extends advanced_testcase {
     /**
      * An activity with two free ticket types (the conference and the reception).
@@ -229,5 +230,25 @@ final class pass_service_test extends advanced_testcase {
 
         confcheckin_delete_instance((int) $confcheckin->id);
         $this->assertSame(0, $DB->count_records('confcheckin_pass'));
+    }
+
+    /**
+     * The activity page shows ticket holders the QR code of their own pass, and nobody else one.
+     */
+    public function test_pass_card(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin');
+        $typeid = $generator->create_tickettype(['confcheckin' => $module->id, 'name' => 'Full'])->id;
+        $holder = $this->getDataGenerator()->create_and_enrol($course, 'student', ['lastname' => 'Theo &amp; Co']);
+        $other = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $generator->create_ticket(['tickettypeid' => $typeid, 'userid' => $holder->id]);
+
+        $html = \mod_confcheckin\output\pass_card::html((int) $module->id, $holder);
+        $token = pass_service::get_token((int) $module->id, (int) $holder->id);
+        $this->assertStringContainsString(placeholder::qr_data_uri($token, 8), $html);
+        $this->assertStringContainsString('Theo &amp;amp; Co', $html);
+        $this->assertSame('', \mod_confcheckin\output\pass_card::html((int) $module->id, $other));
     }
 }

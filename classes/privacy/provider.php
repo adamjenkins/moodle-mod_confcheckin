@@ -247,6 +247,10 @@ class provider implements
             'note'         => 'privacy:metadata:confcheckin_ticket:note',
             'sponsorid'    => 'privacy:metadata:confcheckin_ticket:sponsorid',
             'grantedby'    => 'privacy:metadata:confcheckin_ticket:grantedby',
+            'paidamount'   => 'privacy:metadata:confcheckin_ticket:paidamount',
+            'paidcurrency' => 'privacy:metadata:confcheckin_ticket:paidcurrency',
+            'paymentid'    => 'privacy:metadata:confcheckin_ticket:paymentid',
+            'paidmanual'   => 'privacy:metadata:confcheckin_ticket:paidmanual',
             'timecreated'  => 'privacy:metadata:confcheckin_ticket:timecreated',
             'timemodified' => 'privacy:metadata:confcheckin_ticket:timemodified',
         ], 'privacy:metadata:confcheckin_ticket');
@@ -322,6 +326,7 @@ class provider implements
                 . get_string('report:tab:turnedaway', 'confcheckin'),
             'sponsors'             => get_string('managesponsors', 'confcheckin'),
             'sponsorgrants'        => get_string('sponsorgrants', 'confcheckin'),
+            'receiptamounts'       => get_string('receiptamounts', 'confcheckin'),
         ];
         foreach (array_table::preference_names() as $key => $name) {
             $value = get_user_preferences($name, null, $userid);
@@ -531,6 +536,8 @@ class provider implements
                 );
                 // The sponsor who gave a guest ticket (confcheckin_ticket.sponsorid), by name.
                 $sponsornames = $DB->get_records_menu('confcheckin_sponsor', ['confcheckin' => $cm->instance], '', 'id, name');
+                $promocodes = $DB->get_records_menu('confcheckin_promocode', ['confcheckin' => $cm->instance], '', 'id, code');
+                // Not exported: grantedby, the id of the other person who gave the ticket.
                 $exportdata = [];
                 foreach ($tickets as $ticket) {
                     // When this ticket first admitted its holder (the scan log, 2026-12-15), or
@@ -552,10 +559,15 @@ class provider implements
                             ? format_string($tickettypenames[$ticket->tickettypeid], true, ['context' => $context])
                             : null,
                         'origin'       => $ticket->origin,
+                        'promocode'    => $promocodes[$ticket->promocodeid ?? 0] ?? null,
                         'note'         => $ticket->note,
                         'sponsor'      => isset($sponsornames[$ticket->sponsorid ?? 0])
                             ? format_string($sponsornames[$ticket->sponsorid], true, ['context' => $context])
                             : null,
+                        'paidamount'   => $ticket->paidamount,
+                        'paidcurrency' => $ticket->paidcurrency,
+                        'paymentid'    => $ticket->paymentid,
+                        'paidmanual'   => \core_privacy\local\request\transform::yesno($ticket->paidmanual),
                         'qrtoken'      => $ticket->qrtoken,
                         'timecreated'  => \core_privacy\local\request\transform::datetime($ticket->timecreated),
                         'timemodified' => \core_privacy\local\request\transform::datetime($ticket->timemodified),
