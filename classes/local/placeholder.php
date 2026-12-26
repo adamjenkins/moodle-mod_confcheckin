@@ -605,10 +605,22 @@ class placeholder {
         // ticket's QR code is the same picture every time (2026-12-14): a reprint, the full badge
         // and the details print layer all match. Reseeded afterwards so nothing else is affected.
         mt_srand(crc32($qrtoken));
+
+        // PHP 8.4 with opcache.jit=1235 miscompiles TCPDF's QR encoder, which then gives warnings and no
+        // usable code (2026-12-26). It compiles the file when it is first loaded, which is in here, so
+        // JIT is off until the code is drawn.
+        $jit = (string) ini_get('opcache.jit');
+        $pausejit = !in_array(strtolower($jit), ['', '0', 'off', 'no', 'false', 'disable'], true);
+        if ($pausejit) {
+            @ini_set('opcache.jit', 'off');
+        }
         try {
             $qrcode = new \core_qrcode($qrtoken);
             $png = $qrcode->getBarcodePngData($scale, $scale);
         } finally {
+            if ($pausejit) {
+                @ini_set('opcache.jit', $jit);
+            }
             mt_srand();
         }
 

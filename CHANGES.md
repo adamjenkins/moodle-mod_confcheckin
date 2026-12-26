@@ -18,6 +18,7 @@
   administrator adds them to a web service.
 - **Fixed:** *Save changes* on the templates page stayed greyed out when a template had pictures in it.
 - **Fixed:** restoring a backup removed sizes in millimetres from templates, which broke badge layouts.
+- **Fixed:** QR codes failed on servers running PHP 8.4 with the JIT setting 1235.
 - **Security:** HTML in a crafted course backup could get past the cleaning of templates, and a ticket's origin was
   restored unchecked. Both could put script on a page. Update if you restore backups from people you do not trust.
 

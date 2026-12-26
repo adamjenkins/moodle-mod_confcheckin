@@ -34,6 +34,8 @@ No reported issues or pull requests went into these changes.
 - *Save changes* on the templates page stayed disabled when a template held embedded pictures.
 - A restore removed sizes in millimetres, and rounded down fractional percentages, on template tables.
 - A backup with two templates of one type, or one of an unknown type, stopped the restore.
+- QR codes failed on PHP 8.4 with `opcache.jit=1235`, which miscompiles TCPDF's QR encoder. JIT is now
+  off while a code is drawn.
 - The privacy export left out the promo code a ticket was got with.
 
 ### Security
