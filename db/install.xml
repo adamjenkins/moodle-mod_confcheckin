@@ -37,12 +37,16 @@
         <FIELD NAME="sortorder" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="visible" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="Whether this ticket type is offered for purchase; 0 hides it without deleting it"/>
         <FIELD NAME="soldcount" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Number of confcheckin_ticket rows currently issued for this ticket type (purchase+free+promo+grant combined). Maintained by classes/local/ticket_service.php's atomic reserve-and-increment logic (SELECT ... FOR UPDATE inside a delegated transaction), NOT by counting confcheckin_ticket rows on demand, so that a capacity check-and-increment is a single indivisible operation under concurrent purchases -- see that class's docblock for the full race-condition rationale. Decremented by revoke_ticket() (Phase 4.5 follow-up: manual revocation of an auto-granted ticket from the orphaned-tickets report), which is the only way a ticket is ever removed post-issuance"/>
-        <FIELD NAME="groupid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="A course group id (Phase 4.5 follow-up): a user joining this group is automatically issued a free ticket of this type (origin 'grant'), kept in sync via classes/observer.php's group_member_added handler. Null means no group-based auto-grant. Mutually exclusive with enrolid (enforced in classes/form/tickettype_form.php's validation, not a DB constraint). Not a real foreign key: {groups} lives outside this plugin's install.xml lineage"/>
-        <FIELD NAME="enrolid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="A course enrolment method instance id, i.e. {enrol}.id (Phase 4.5 follow-up): a user enrolled via this specific method instance is automatically issued a free ticket of this type (origin 'grant'), kept in sync via classes/observer.php's user_enrolment_created handler. Null means no enrolment-based auto-grant. Mutually exclusive with groupid. Not a real foreign key: {enrol} lives outside this plugin's install.xml lineage"/>
         <FIELD NAME="eligibilitygroupid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="A course group id (user request, 2026-07-06): a user must be a member of this group to be ELIGIBLE to purchase/claim this ticket type via the self-service purchase.php flow -- distinct from groupid above, which AUTO-GRANTS a ticket on joining and does not gate the self-service flow at all. Null means no group-based eligibility restriction. Mutually exclusive with eligibilityenrolid (enforced in classes/form/tickettype_form.php's validation, not a DB constraint). A promo code redemption bypasses this check entirely, same precedent as presenteronly -- an organiser handing someone a code is itself the authorisation. Not a real foreign key: {groups} lives outside this plugin's install.xml lineage"/>
         <FIELD NAME="eligibilityenrolid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="A course enrolment method instance id, i.e. {enrol}.id (user request, 2026-07-06): a user must be enrolled via this specific method instance to be ELIGIBLE to purchase/claim this ticket type -- distinct from enrolid above, which AUTO-GRANTS a ticket on enrolment and does not gate the self-service flow at all. Null means no enrolment-based eligibility restriction. Mutually exclusive with eligibilitygroupid. Same promo-code bypass as eligibilitygroupid. Not a real foreign key: {enrol} lives outside this plugin's install.xml lineage"/>
         <FIELD NAME="addtogroupid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="A course group id (user request, 2026-07-07): the OPPOSITE direction from groupid above -- a user issued a ticket of this type (any origin: purchase/free/promo/grant) is automatically added to this group, via classes/local/ticket_service.php::insert_ticket(). Null means no auto-add. Independent of groupid/enrolid/eligibilitygroupid/eligibilityenrolid -- e.g. a ticket type can both auto-grant FROM one group and auto-add holders TO a different group. Not a real foreign key: {groups} lives outside this plugin's install.xml lineage"/>
         <FIELD NAME="markertext" TYPE="char" LENGTH="32" NOTNULL="false" SEQUENCE="false" COMMENT="Short code printed on a badge by this ticket type's own placeholder (ticket_symbol_&lt;id&gt;) when the badge holder holds a ticket of this type (MoodleMoot 2027 spec item 4, 2026-12-05). Null means no text marker. An optional marker image lives in the mod_confcheckin 'marker' file area, itemid = this row's id -- see classes/local/marker.php"/>
+        <FIELD NAME="isconference" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1: a ticket for attending the conference: it checks in at the conference entry, and a person can hold one such ticket in the activity"/>
+        <FIELD NAME="issuable" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="0: the organiser has stopped issuing tickets of this type, whatever its dates"/>
+        <FIELD NAME="givesbadge" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder can get a badge from this ticket"/>
+        <FIELD NAME="givesticket" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder can get the ticket PDF"/>
+        <FIELD NAME="givesreceipt" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder who bought the ticket can get its receipt"/>
+        <FIELD NAME="givescertificate" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder can get the certificate of attendance once checked in to the conference"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>
@@ -50,6 +54,22 @@
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
         <KEY NAME="confcheckin" TYPE="foreign" FIELDS="confcheckin" REFTABLE="confcheckin" REFFIELDS="id"/>
       </KEYS>
+    </TABLE>
+    <TABLE NAME="confcheckin_autogrant" COMMENT="The course groups or enrolment methods whose members get a ticket of a type automatically: one row per group or method">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="tickettypeid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="Foreign key to confcheckin_tickettype"/>
+        <FIELD NAME="groupid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="A course group id, or null in an enrolment method's row"/>
+        <FIELD NAME="enrolid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="An enrol id, or null in a group's row"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="tickettypeid" TYPE="foreign" FIELDS="tickettypeid" REFTABLE="confcheckin_tickettype" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="groupid" UNIQUE="false" FIELDS="groupid"/>
+        <INDEX NAME="enrolid" UNIQUE="false" FIELDS="enrolid"/>
+      </INDEXES>
     </TABLE>
     <TABLE NAME="confcheckin_ticket" COMMENT="An issued ticket: one row per attendee per confcheckin instance. At most one active ticket per user per instance is a reasonable business rule but is deliberately NOT enforced via a DB unique constraint here, since a later phase may need to allow re-purchase after a refund/cancellation. The payment itself lives in core_payment's own {payments} table; a bought ticket keeps a copy of the amount, for its receipt, and the payment's id. The payment is linked back via that subsystem's component/paymentarea/itemid convention. Phase 4.3 decision: component = mod_confcheckin, paymentarea = 'tickettype', itemid = confcheckin_tickettype.id (the ticket type being bought, NOT a pre-created pending ticket row -- unlike some payable models, nothing is inserted into this table until classes/payment/service_provider.php::deliver_order() runs after a successful payment, matching enrol_fee's pattern of only calling enrol_user() in deliver_order() rather than pre-creating a pending enrolment).">
       <FIELDS>
@@ -229,6 +249,7 @@
         <FIELD NAME="confcheckin" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin table"/>
         <FIELD NAME="code" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="The redeemable code string"/>
         <FIELD NAME="tickettypeid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Foreign key to confcheckin_tickettype table; which ticket type this code grants for free"/>
+        <FIELD NAME="sponsor" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false" COMMENT="The sponsor or company the code was given to, as text, for the promo code report"/>
         <FIELD NAME="maxuses" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Maximum number of redemptions; null means unlimited"/>
         <FIELD NAME="timesused" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timeexpires" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Unix timestamp after which the code can no longer be redeemed; null means it never expires"/>

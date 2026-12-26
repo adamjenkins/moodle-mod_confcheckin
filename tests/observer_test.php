@@ -59,7 +59,14 @@ final class observer_test extends advanced_testcase {
             'timemodified'  => time(),
         ], $overrides);
 
-        return (int) $DB->insert_record('confcheckin_tickettype', (object) $record);
+        $sources = array_intersect_key($record, ['groupid' => 1, 'enrolid' => 1]);
+        $id = (int) $DB->insert_record('confcheckin_tickettype', (object) array_diff_key($record, $sources));
+        \mod_confcheckin\local\autogrant::save(
+            $id,
+            array_filter([$sources['groupid'] ?? 0]),
+            array_filter([$sources['enrolid'] ?? 0])
+        );
+        return $id;
     }
 
     /**

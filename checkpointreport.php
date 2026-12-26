@@ -59,6 +59,8 @@ $PAGE->set_url($taburl);
 $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('checkpointreport', 'confcheckin'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
+// The description belongs on the activity page; here it is in the way (owner, 2026-12-26).
+$PAGE->activityheader->set_description('');
 
 $report = new checkpoint_report($cm, $checkpoint, (int) $USER->id);
 $rows = $report->rows($tab);

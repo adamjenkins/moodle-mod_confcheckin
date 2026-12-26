@@ -1,25 +1,35 @@
 # Changes
 
-## v0.3.0
+## v0.4.0
 
-- **The QR code comes first.** A ticket holder who opens the activity sees their QR code at the top of the page,
-  right after the description. It is the same code as on their badge.
-- **Receipts print what was paid.** A receipt used to print the ticket type's price of the day it was made, so
-  changing a price also changed the receipts of tickets already sold. The amount is now stored when a ticket is
-  bought, from Moodle's payment record, including any surcharge. The upgrade fills in tickets already sold where
-  one payment clearly fits. For the rest, the receipt prints the current price as before, and the ticket type form
-  warns you before you change it.
-- **Correct a receipt.** On the new *Receipt amounts* page a manager can change the amount on a receipt. The log
-  keeps the old and the new amount. New capability: `mod/confcheckin:overridereceipt`, for managers by default.
-- **Export and import templates.** *Export all templates* saves the badge, ticket, receipt and certificate
-  templates, with pictures and page settings, as one file. *Import templates* reads it in another activity, on this
-  site or another, and asks which ticket type is which.
-- **Web services** to read, save and preview templates, and to list ticket types. They do nothing until an
-  administrator adds them to a web service.
-- **Fixed:** *Save changes* on the templates page stayed greyed out when a template had pictures in it.
-- **Fixed:** restoring a backup removed sizes in millimetres from templates, which broke badge layouts.
-- **Fixed:** QR codes failed on servers running PHP 8.4 with the JIT setting 1235.
-- **Security:** HTML in a crafted course backup could get past the cleaning of templates, and a ticket's origin was
-  restored unchecked. Both could put script on a page. Update if you restore backups from people you do not trust.
+- **Choose what each ticket type gives.** Four new switches on *Manage ticket types* say whether a type gives a
+  badge, a ticket, a receipt and a certificate. A dinner ticket can give a receipt, but no badge and no
+  certificate. All switches start on, so nothing changes until you flip one.
+- **One conference ticket per person.** Switch on *Conference ticket* for the types that are for attending the
+  conference. A person can then hold only one of them, whichever way they get it. Extras such as a banquet are not
+  limited. A refused promo code is not used up, and a purchase is refused before the payment. People whose automatic
+  ticket was held back are listed on *Manage ticket types*.
+- **Only conference tickets check in to the conference.** A checkpoint that counts for attendance and takes "any
+  ticket" then takes only conference tickets. Give the banquet its own checkpoint.
+- **After the upgrade, mark your conference ticket types.** None is marked at first, and until you mark one,
+  everything works as before.
+- **Automatic tickets from several groups.** Auto-grant now takes any number of course groups, or any number of
+  enrolment methods. A person in more than one of them still gets one ticket.
+- **Stop issuing a ticket type at once.** The new *Can be issued* switch stops every way to get a ticket, even
+  between the type's dates, while the type stays on the purchase page. *Visible* still decides whether it is listed.
+- **Tickets issued out of how many.** *Manage ticket types* shows the number issued for every type, such as 23 / 50,
+  or 23 / ∞ for a type without a limit.
+- **Promo code report.** Each promo code can carry the name of a sponsor or company. The new report shows who
+  redeemed which code, for which ticket and sponsor, with filters and a download.
+- **Tickets and check-in report.** The check-in report has a new name and now sits right under *Manage ticket
+  types*. It counts the tickets of each type and how people got them, shows each person's tickets, and can be
+  filtered by ticket type (or no ticket), by how the ticket was obtained and by check-in. It can be downloaded. Its
+  *Check in* button appears only for people with a conference ticket, and organisers can revoke a ticket there.
+- On *Your tickets*, each ticket shows its own check-in: a dinner ticket is checked in at the dinner.
+- Saving a ticket type with auto-grant no longer ends in an error when there are more people than places. A message
+  says how many people did not get a ticket.
+- A paid ticket is no longer lost when its type adds people to a group whose automatic ticket is sold out.
+- Editing a ticket type no longer drops an auto-grant enrolment method that is disabled at the time.
+- The activity's description no longer appears on the management pages, only on the activity's own page.
 
 See `changelog.md` for the full development history.

@@ -34,6 +34,7 @@ require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\local\checkin_service;
+use mod_confcheckin\local\conference_ticket;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\ticket_service;
 use mod_confcheckin\table\orphanedtickets_table;
@@ -51,6 +52,8 @@ $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('orphanedtickets', 'confcheckin'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
+// The description belongs on the activity page; here it is in the way (owner, 2026-12-26).
+$PAGE->activityheader->set_description('');
 
 // In separate groups, only the holders the viewer can reach (owner, 2026-12-24: "obey groups
 // everywhere except for sponsors").
@@ -79,8 +82,9 @@ if ($revokeid) {
         exit;
     }
 
-    ticket_service::revoke_ticket($revokeid);
-    redirect($pageurl, get_string('ticketrevoked', 'confcheckin'), null, \core\output\notification::NOTIFY_SUCCESS);
+    $issued = conference_ticket::revoke($ticket);
+    $message = trim(get_string('ticketrevoked', 'confcheckin') . ' ' . conference_ticket::granted_message($issued));
+    redirect($pageurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 // The activity name is already shown by core's page/activity header (see view.php).

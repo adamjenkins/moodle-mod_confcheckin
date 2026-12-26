@@ -32,7 +32,7 @@ use mod_confcheckin\table\array_table;
  * Unlike mod_confscheduler, this plugin DOES store personal data in its own
  * tables: confcheckin_ticket.userid (the ticket holder) and
  * confcheckin_checkin.scannedby (the staff member who performed a scan).
- * confcheckin_tickettype, confcheckin_template and confcheckin_promocode
+ * confcheckin_tickettype, confcheckin_autogrant, confcheckin_template and confcheckin_promocode
  * hold only instance configuration, never personal data; so do ticket type markers
  * (markertext and the 'marker' image file area, 2026-12-05). Which ticket types a
  * person holds is personal data: it is the set of their confcheckin_ticket rows, all
@@ -311,7 +311,7 @@ class provider implements
         }
 
         $tablenames = [
-            'report'          => get_string('checkinreport', 'confcheckin'),
+            'report'          => get_string('ticketreport', 'confcheckin'),
             'tickettypes'     => get_string('managetickettypes', 'confcheckin'),
             'promocodes'      => get_string('managepromocodes', 'confcheckin'),
             'orphanedtickets' => get_string('orphanedtickets', 'confcheckin'),
@@ -327,6 +327,9 @@ class provider implements
             'sponsors'             => get_string('managesponsors', 'confcheckin'),
             'sponsorgrants'        => get_string('sponsorgrants', 'confcheckin'),
             'receiptamounts'       => get_string('receiptamounts', 'confcheckin'),
+            'ticketsummary'        => get_string('ticketsummary', 'confcheckin'),
+            'skippedgrants'        => get_string('skippedgrants', 'confcheckin'),
+            'promoreport'          => get_string('promoreport', 'confcheckin'),
         ];
         foreach (array_table::preference_names() as $key => $name) {
             $value = get_user_preferences($name, null, $userid);
@@ -536,7 +539,7 @@ class provider implements
                 );
                 // The sponsor who gave a guest ticket (confcheckin_ticket.sponsorid), by name.
                 $sponsornames = $DB->get_records_menu('confcheckin_sponsor', ['confcheckin' => $cm->instance], '', 'id, name');
-                $promocodes = $DB->get_records_menu('confcheckin_promocode', ['confcheckin' => $cm->instance], '', 'id, code');
+                $promocodes = $DB->get_records('confcheckin_promocode', ['confcheckin' => $cm->instance], '', 'id, code, sponsor');
                 // Not exported: grantedby, the id of the other person who gave the ticket.
                 $exportdata = [];
                 foreach ($tickets as $ticket) {
@@ -559,7 +562,9 @@ class provider implements
                             ? format_string($tickettypenames[$ticket->tickettypeid], true, ['context' => $context])
                             : null,
                         'origin'       => $ticket->origin,
-                        'promocode'    => $promocodes[$ticket->promocodeid ?? 0] ?? null,
+                        'promocode'    => $promocodes[$ticket->promocodeid ?? 0]->code ?? null,
+                        // The sponsor or company the code was given to.
+                        'promosponsor' => $promocodes[$ticket->promocodeid ?? 0]->sponsor ?? null,
                         'note'         => $ticket->note,
                         'sponsor'      => isset($sponsornames[$ticket->sponsorid ?? 0])
                             ? format_string($sponsornames[$ticket->sponsorid], true, ['context' => $context])

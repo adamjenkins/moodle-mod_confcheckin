@@ -96,7 +96,9 @@ class sponsor_undo_ticket extends external_api {
      */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
-            'outcome' => new external_value(PARAM_ALPHA, 'granted, already, hasticket, allowanceused, undone, nothingtoundo, '
+            'outcome' => new external_value(PARAM_ALPHA, 'granted, already, hasticket, hasconference, notissuable, '
+                . 'allowanceused, undone, '
+                . 'nothingtoundo, '
                 . 'toolate, alreadyin, confirmundo, unknown or wrongevent'),
             'colour'  => new external_value(PARAM_ALPHA, 'green, amber or red'),
             'title'   => new external_value(PARAM_TEXT, 'The big line: what happened'),

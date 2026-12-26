@@ -87,10 +87,27 @@ if (has_capability('mod/confcheckin:managetickettypes', $context)) {
         new moodle_url('/mod/confcheckin/tickettypes.php', ['id' => $cm->id]),
         get_string('managetickettypes', 'confcheckin')
     );
+}
+// Right under the ticket types (owner, 2026-12-26).
+if (has_capability('mod/confcheckin:viewreport', $context)) {
+    $links[] = html_writer::link(
+        new moodle_url('/mod/confcheckin/report.php', ['id' => $cm->id]),
+        get_string('ticketreport', 'confcheckin')
+    );
+}
+if (has_capability('mod/confcheckin:managetickettypes', $context)) {
     $links[] = html_writer::link(
         new moodle_url('/mod/confcheckin/promocodes.php', ['id' => $cm->id]),
         get_string('managepromocodes', 'confcheckin')
     );
+}
+if (has_capability('mod/confcheckin:viewreport', $context)) {
+    $links[] = html_writer::link(
+        new moodle_url('/mod/confcheckin/promocodereport.php', ['id' => $cm->id]),
+        get_string('promoreport', 'confcheckin')
+    );
+}
+if (has_capability('mod/confcheckin:managetickettypes', $context)) {
     $links[] = html_writer::link(
         new moodle_url('/mod/confcheckin/checkpoints.php', ['id' => $cm->id]),
         get_string('managecheckpoints', 'confcheckin')
@@ -153,10 +170,6 @@ if (has_capability('mod/confcheckin:scancheckin', $context)) {
     );
 }
 if (has_capability('mod/confcheckin:viewreport', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/report.php', ['id' => $cm->id]),
-        get_string('checkinreport', 'confcheckin')
-    );
     $links[] = html_writer::link(
         new moodle_url('/mod/confcheckin/checkpointreport.php', ['id' => $cm->id]),
         get_string('checkpointreport', 'confcheckin')

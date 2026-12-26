@@ -229,7 +229,8 @@ class scan_service {
     }
 
     /**
-     * The ticket types a door ticket can be issued for at a checkpoint: those that admit there.
+     * The ticket types a door ticket can be issued for at a checkpoint: those that admit there and that
+     * the organiser has not stopped issuing.
      *
      * @param \stdClass $checkpoint The checkpoint
      * @param \context $context The activity context
@@ -239,7 +240,7 @@ class scan_service {
         global $DB;
         $types = $DB->get_records(
             'confcheckin_tickettype',
-            ['confcheckin' => $checkpoint->confcheckin],
+            ['confcheckin' => $checkpoint->confcheckin, 'issuable' => 1],
             'sortorder, id',
             'id, name'
         );
@@ -343,6 +344,18 @@ class scan_service {
                 return self::scan($cm, $confcheckin, $checkpointid, $token, $by);
             }
         }
+        $user = \core_user::get_user((int) $pass->userid);
+        if (empty($tickettype->issuable)) {
+            // Stopped since the scan that offered it.
+            return self::result('noticket', get_string('error:notissuable', 'confcheckin'), $user ? fullname($user) : '', '', 0, 0);
+        }
+        $heldticket = conference_ticket::blocking($tickettype, (int) $pass->userid);
+        if ($heldticket) {
+            // One conference ticket each: the door staff are told which one the person holds.
+            $title = get_string('scan:hasconference', 'confcheckin');
+            $detail = get_string('scan:holds', 'confcheckin', self::type_name($heldticket->typename, $context));
+            return self::result('noticket', $title, $user ? fullname($user) : '', $detail, 0, 0);
+        }
         $note = \core_text::substr(trim(clean_param($note, PARAM_TEXT)), 0, 255);
         $ticket = ticket_service::issue_special_ticket(
             (int) $confcheckin->id,
@@ -351,7 +364,6 @@ class scan_service {
             'door',
             ['note' => $note === '' ? null : $note]
         );
-        $user = \core_user::get_user((int) $pass->userid);
         $scanid = self::record(
             (int) $confcheckin->id,
             $checkpoint,
@@ -438,7 +450,74 @@ class scan_service {
     }
 
     /**
-     * The first checkpoint that counts for attendance: where the report records attendance by hand.
+     * When each ticket was used to come in: the holder's first entry at a checkpoint that this
+     * ticket admits at. A dinner ticket is used at the dinner, not at the conference entry.
+     *
+     * @param int $confcheckinid The confcheckin instance id
+     * @param int|null $userid Only this person's tickets, or everyone's
+     * @return int[] ticket id => timestamp; a ticket not used yet is left out
+     */
+    public static function ticket_checkin_times(int $confcheckinid, ?int $userid = null): array {
+        global $DB;
+        [$insql, $params] = $DB->get_in_or_equal(static::entered_outcomes($confcheckinid), SQL_PARAMS_NAMED);
+        $params['confcheckin'] = $confcheckinid;
+        $conditions = ['confcheckin' => $confcheckinid];
+        $where = 'userid > 0';
+        if ($userid !== null) {
+            $where = 'userid = :userid';
+            $params['userid'] = $userid;
+            $conditions['userid'] = $userid;
+        }
+        $entries = [];
+        $scans = $DB->get_recordset_sql(
+            "SELECT checkpointid, userid, MIN(timecreated) AS entered
+               FROM {confcheckin_scan}
+              WHERE confcheckin = :confcheckin AND $where AND outcome $insql
+           GROUP BY checkpointid, userid",
+            $params
+        );
+        foreach ($scans as $scan) {
+            $entries[(int) $scan->userid][(int) $scan->checkpointid] = (int) $scan->entered;
+        }
+        $scans->close();
+        if (!$entries) {
+            return [];
+        }
+
+        $admitting = [];
+        foreach (checkpoint_service::get_checkpoints($confcheckinid) as $checkpoint) {
+            $admitting[(int) $checkpoint->id] = checkpoint_service::admitting_type_ids($checkpoint);
+        }
+        $times = [];
+        foreach ($DB->get_records('confcheckin_ticket', $conditions, '', 'id, userid, tickettypeid') as $ticket) {
+            foreach ($entries[(int) $ticket->userid] ?? [] as $checkpointid => $entered) {
+                if (in_array((int) $ticket->tickettypeid, $admitting[$checkpointid] ?? [], true)) {
+                    $times[(int) $ticket->id] = min($entered, $times[(int) $ticket->id] ?? $entered);
+                }
+            }
+        }
+        return $times;
+    }
+
+    /**
+     * The ticket types that check a person in to the conference: those that admit at a
+     * checkpoint that counts for attendance.
+     *
+     * @param int $confcheckinid The confcheckin instance id
+     * @return int[]
+     */
+    public static function attendance_type_ids(int $confcheckinid): array {
+        $typeids = [];
+        foreach (checkpoint_service::get_checkpoints($confcheckinid) as $checkpoint) {
+            if (!empty($checkpoint->countsforattendance)) {
+                $typeids = array_merge($typeids, checkpoint_service::admitting_type_ids($checkpoint));
+            }
+        }
+        return array_values(array_unique($typeids));
+    }
+
+    /**
+     * The first checkpoint that counts for attendance.
      *
      * @param int $confcheckinid The confcheckin instance id
      * @return \stdClass|null
@@ -453,16 +532,17 @@ class scan_service {
     }
 
     /**
-     * Records or removes a person's attendance by hand (the check-in report): an admission at the
-     * first checkpoint that counts for attendance, or the removal of every such admission.
-     * Idempotent both ways.
+     * Records or removes a person's attendance by hand (the report): an admission at the first
+     * checkpoint that counts for attendance and takes one of their tickets, or the removal of
+     * every such admission. Idempotent both ways.
      *
      * @param int $confcheckinid The confcheckin instance id
      * @param int $userid The person, who holds a ticket here
      * @param bool $attended Attended or not
      * @param int $by Who records it
      * @return void
-     * @throws \moodle_exception error:noattendancecheckpoint when no checkpoint counts for attendance
+     * @throws \moodle_exception error:noattendancecheckpoint when no checkpoint counts for
+     *     attendance, error:notconferenceticket when none of them takes the person's tickets
      */
     public static function set_attendance(int $confcheckinid, int $userid, bool $attended, int $by): void {
         global $DB;
@@ -471,20 +551,23 @@ class scan_service {
             if (self::has_attended($confcheckinid, $userid)) {
                 return;
             }
-            $checkpoint = self::attendance_checkpoint($confcheckinid);
-            if (!$checkpoint) {
+            if (!self::attendance_checkpoint($confcheckinid)) {
                 throw new \moodle_exception('error:noattendancecheckpoint', 'confcheckin');
             }
             $tickets = self::tickets_of($confcheckinid, $userid);
-            $ticketid = 0;
-            foreach ($tickets as $ticket) {
-                if (checkpoint_service::admits($checkpoint, (int) $ticket->tickettypeid)) {
-                    $ticketid = (int) $ticket->id;
-                    break;
+            foreach (checkpoint_service::get_checkpoints($confcheckinid) as $checkpoint) {
+                if (empty($checkpoint->countsforattendance)) {
+                    continue;
+                }
+                $typeids = checkpoint_service::admitting_type_ids($checkpoint);
+                foreach ($tickets as $ticket) {
+                    if (in_array((int) $ticket->tickettypeid, $typeids, true)) {
+                        self::record($confcheckinid, $checkpoint, $userid, (int) $ticket->id, $by, 'admitted', time());
+                        return;
+                    }
                 }
             }
-            self::record($confcheckinid, $checkpoint, $userid, $ticketid, $by, 'admitted', time());
-            return;
+            throw new \moodle_exception('error:notconferenceticket', 'confcheckin');
         }
 
         $checkpointids = $DB->get_fieldset_select(

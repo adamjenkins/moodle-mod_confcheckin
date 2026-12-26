@@ -48,6 +48,8 @@ $PAGE->set_url($editid ? new moodle_url($pageurl, ['edit' => $editid]) : $pageur
 $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('receiptamounts', 'confcheckin'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
+// The description belongs on the activity page; here it is in the way (owner, 2026-12-26).
+$PAGE->activityheader->set_description('');
 
 $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id]);
 

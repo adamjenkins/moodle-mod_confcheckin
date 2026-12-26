@@ -194,6 +194,7 @@ class service_provider implements \core_payment\local\callback\service_provider 
 
         try {
             ticket_service::issue_purchased_ticket((int) $confcheckin->id, (int) $tickettype->id, $userid, $paymentid);
+            ticket_service::end_checkout($tickettype, $userid);
             return true;
         } catch (\moodle_exception $e) {
             return false;

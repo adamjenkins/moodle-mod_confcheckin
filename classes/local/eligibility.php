@@ -39,7 +39,7 @@ namespace mod_confcheckin\local;
  * can separately require membership of a specific course group, or enrolment via
  * a specific enrolment method instance, before it can be purchased/claimed --
  * see meets_group_or_enrol_requirement() and is_eligible_for_tickettype() below.
- * This is entirely distinct from confcheckin_tickettype.groupid/enrolid, which
+ * This is entirely distinct from confcheckin_autogrant, which
  * auto-grant a free ticket on joining rather than gate this self-service flow.
  *
  * @package    mod_confcheckin
@@ -140,7 +140,7 @@ class eligibility {
         if (!empty($tickettype->eligibilityenrolid)) {
             global $DB;
 
-            // Matches find_orphaned_tickets()'s/sync_enrol_grants()'s own existing
+            // Matches autogrant::user_ids()'s own existing
             // "just check a user_enrolments row exists for this enrolid" convention --
             // no additional ENROL_USER_ACTIVE/enrol-instance-status filtering, for
             // consistency with how this plugin already treats enrolment elsewhere.

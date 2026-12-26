@@ -20,7 +20,8 @@ import Notification from 'core/notification';
  * Wires the "visible" quick-toggle switch on the Manage ticket types page
  * (tickettypes.php) to the mod_confcheckin_toggle_tickettype_visible AJAX
  * external function (user request, 2026-07-10) -- lets an organiser
- * enable/disable a ticket type without navigating to the edit form.
+ * enable/disable a ticket type without navigating to the edit form. The other
+ * switches (conference ticket, and the documents it gives) each send their own small form.
  *
  * @module     mod_confcheckin/tickettype_toggle
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -64,5 +65,8 @@ const onToggle = (event) => {
 export const init = () => {
     document.querySelectorAll('.mod_confcheckin-tickettype-visible-toggle').forEach((checkbox) => {
         checkbox.addEventListener('change', onToggle);
+    });
+    document.querySelectorAll('.mod_confcheckin-document-toggle').forEach((checkbox) => {
+        checkbox.addEventListener('change', () => checkbox.form.submit());
     });
 };

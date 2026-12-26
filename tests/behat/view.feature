@@ -25,7 +25,7 @@ Feature: The Conference check-in page offers each role its own actions
     Then I should see "Manage ticket types"
     And I should see "Manage promo codes"
     And I should see "Scan check-in"
-    And I should see "Check-in report"
+    And I should see "Tickets and check-in"
     And I should see "Print all badges (one PDF, by last name)"
     And I should see "Print all badges (one PDF, by first name)"
 
@@ -34,7 +34,7 @@ Feature: The Conference check-in page offers each role its own actions
     Then I should see "Buy or claim a ticket"
     And I should not see "Manage ticket types"
     And I should not see "Scan check-in"
-    And I should not see "Check-in report"
+    And I should not see "Tickets and check-in"
     And I should not see "Print all badges (one PDF, by last name)"
 
   Scenario: A ticket holder sees their QR code first, and someone without a ticket sees none

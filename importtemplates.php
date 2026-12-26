@@ -49,6 +49,8 @@ $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('importtemplates', 'confcheckin'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
+// The description belongs on the activity page; here it is in the way (owner, 2026-12-26).
+$PAGE->activityheader->set_description('');
 
 if ($draftid) {
     $files = get_file_storage()->get_area_files(

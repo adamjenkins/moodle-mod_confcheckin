@@ -17,7 +17,7 @@
 namespace mod_confcheckin\local;
 
 /**
- * Check-in by person, as the check-in report, the certificate downloads and the original scanner
+ * Check-in by person, as the tickets and check-in report, the certificate downloads and the original scanner
  * web service (mod_confcheckin_record_checkin) use it. Since checkpoints (2026-12-15) a check-in
  * is attendance in person: an admitted scan at a checkpoint that counts for attendance
  * (scan_service). This class keeps the per-ticket calls those callers make, answered for the
@@ -89,7 +89,7 @@ class checkin_service {
     }
 
     /**
-     * Records or removes the attendance of a ticket's holder by hand (the check-in report's
+     * Records or removes the attendance of a ticket's holder by hand (the tickets and check-in report's
      * toggle, for someone without their badge to hand, or to undo a mistaken scan). Idempotent
      * both ways.
      *
@@ -119,11 +119,11 @@ class checkin_service {
     public static function get_tickets_by_user(int $confcheckinid): array {
         global $DB;
 
-        $sql = "SELECT t.id, t.userid, t.tickettypeid, tt.name AS tickettypename
+        $sql = "SELECT t.id, t.userid, t.tickettypeid, t.origin, t.timecreated, tt.name AS tickettypename
                   FROM {confcheckin_ticket} t
                   JOIN {confcheckin_tickettype} tt ON tt.id = t.tickettypeid
                  WHERE t.confcheckin = :confcheckin
-              ORDER BY t.userid, tt.sortorder, tt.name";
+              ORDER BY t.userid, tt.sortorder, tt.name, t.id";
         $records = $DB->get_records_sql($sql, ['confcheckin' => $confcheckinid]);
         $attended = scan_service::attendance_times($confcheckinid);
 

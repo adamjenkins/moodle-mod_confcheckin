@@ -30,6 +30,7 @@ require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 use mod_confcheckin\form\checkpoint_form;
 use mod_confcheckin\local\checkpoint_report;
 use mod_confcheckin\local\checkpoint_service;
+use mod_confcheckin\local\conference_ticket;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\table\checkpoints_table;
 
@@ -48,6 +49,8 @@ $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('managecheckpoints', 'confcheckin'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
+// The description belongs on the activity page; here it is in the way (owner, 2026-12-26).
+$PAGE->activityheader->set_description('');
 
 if ($deleteid) {
     require_sesskey();
@@ -119,7 +122,8 @@ $yes = get_string('yes');
 $no = get_string('no');
 foreach ($checkpoints as $checkpoint) {
     if (!empty($checkpoint->alltypes)) {
-        $admits = get_string('checkpointalltypes', 'confcheckin');
+        $conferenceonly = !empty($checkpoint->countsforattendance) && conference_ticket::type_ids((int) $confcheckin->id);
+        $admits = get_string($conferenceonly ? 'checkpointconferencetypes' : 'checkpointalltypes', 'confcheckin');
     } else {
         $names = [];
         foreach (checkpoint_service::get_type_ids((int) $checkpoint->id) as $tickettypeid) {

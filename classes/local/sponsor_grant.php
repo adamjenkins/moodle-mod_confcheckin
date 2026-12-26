@@ -180,6 +180,19 @@ class sponsor_grant {
             if ($DB->record_exists('confcheckin_ticket', ['tickettypeid' => $tickettype->id, 'userid' => $pass->userid])) {
                 return self::result('hasticket', get_string('sponsor:hasticket', 'confcheckin', $typename), $name);
             }
+            if (empty($tickettype->issuable)) {
+                return self::result('notissuable', get_string('error:notissuable', 'confcheckin'), $name);
+            }
+            $held = conference_ticket::blocking($tickettype, (int) $pass->userid);
+            if ($held) {
+                $heldname = format_string($held->typename, true, ['context' => $context, 'escape' => false]);
+                return self::result(
+                    'hasconference',
+                    get_string('scan:hasconference', 'confcheckin'),
+                    $name,
+                    get_string('scan:holds', 'confcheckin', $heldname)
+                );
+            }
             $given = $DB->count_records('confcheckin_ticket', ['sponsorid' => $sponsor->id]);
             if ($sponsor->allowance !== null && $given >= (int) $sponsor->allowance) {
                 return self::result('allowanceused', get_string('sponsor:allowanceused', 'confcheckin'), $name);
@@ -249,11 +262,16 @@ class sponsor_grant {
             if (!self::may_undo($context, $ticket, $by)) {
                 return self::result('toolate', get_string('sponsor:toolate', 'confcheckin'), $name);
             }
-            ticket_service::revoke_ticket((int) $ticket->id);
+            $issued = conference_ticket::revoke($ticket);
         } finally {
             $lock->release();
         }
-        return self::result('undone', get_string('sponsor:undone', 'confcheckin'), $name);
+        return self::result(
+            'undone',
+            get_string('sponsor:undone', 'confcheckin'),
+            $name,
+            conference_ticket::granted_message($issued)
+        );
     }
 
     /**
@@ -372,6 +390,7 @@ class sponsor_grant {
             'undone'        => 'green',
             'already'       => 'amber',
             'hasticket'     => 'amber',
+            'hasconference' => 'amber',
             'nothingtoundo' => 'amber',
             'confirmundo'   => 'amber',
         ];

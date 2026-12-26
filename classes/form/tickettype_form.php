@@ -21,19 +21,20 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->libdir . '/formslib.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
+use mod_confcheckin\local\documents;
 use mod_confcheckin\local\marker;
 
 /**
  * Add/edit ticket type mini-form used on tickettypes.php.
  *
  * eligibilitygroupid/eligibilityenrolid (user request, 2026-07-06) are a separate
- * pair of fields from groupid/enrolid above: those auto-grant a ticket on
+ * pair of fields from the auto-grant sources above: those auto-grant a ticket on
  * joining/enrolling, these instead gate whether a user may purchase/claim this
  * ticket type at all -- see classes/local/eligibility.php.
  *
  * addtogroupid (user request, 2026-07-07) is yet another, independent direction:
  * a user issued a ticket of this type is added TO this group, the reverse of
- * groupid's "group membership grants a ticket" -- see
+ * auto-grant's "group membership grants a ticket" -- see
  * classes/local/ticket_service.php::insert_ticket().
  *
  * maxperuser (user request, 2026-07-08) is a per-ticket-type cap on how many
@@ -128,6 +129,23 @@ class tickettype_form extends \moodleform {
         $mform->addHelpButton('visible', 'visible', 'confcheckin');
         $mform->setDefault('visible', 1);
 
+        $mform->addElement('advcheckbox', 'issuable', get_string('issuable', 'confcheckin'));
+        $mform->addHelpButton('issuable', 'issuable', 'confcheckin');
+        $mform->setDefault('issuable', 1);
+
+        $mform->addElement('advcheckbox', 'isconference', get_string('isconference', 'confcheckin'));
+        $mform->addHelpButton('isconference', 'isconference', 'confcheckin');
+        $mform->setDefault('isconference', 0);
+
+        // The documents a holder can get (owner, 2026-12-26): local\documents.
+        $mform->addElement('header', 'documentsheader', get_string('documents', 'confcheckin'));
+        $mform->addHelpButton('documentsheader', 'documents', 'confcheckin');
+        $mform->setExpanded('documentsheader', true);
+        foreach (documents::FIELDS as $document => $field) {
+            $mform->addElement('advcheckbox', $field, get_string($document, 'confcheckin'));
+            $mform->setDefault($field, 1);
+        }
+
         // Badge marker (MoodleMoot 2027 spec item 4): printed by this type's own
         // ticket_symbol_<id> placeholder on the PDFs of people who hold this type.
         $mform->addElement('header', 'markerheader', get_string('markerheader', 'confcheckin'));
@@ -157,13 +175,17 @@ class tickettype_form extends \moodleform {
         $mform->addElement('header', 'autograntheader', get_string('autogrant', 'confcheckin'));
         $mform->addHelpButton('autograntheader', 'autogrant', 'confcheckin');
 
-        $mform->addElement('select', 'groupid', get_string('autograntgroup', 'confcheckin'), $this->_customdata['groupoptions']);
-        $mform->setType('groupid', PARAM_INT);
-        $mform->setDefault('groupid', 0);
-
-        $mform->addElement('select', 'enrolid', get_string('autograntenrol', 'confcheckin'), $this->_customdata['enroloptions']);
-        $mform->setType('enrolid', PARAM_INT);
-        $mform->setDefault('enrolid', 0);
+        // Several of either (owner, 2026-12-26), without the "None" of the single selects.
+        $sourcefields = ['groupids' => ['autograntgroup', 'groupoptions'], 'enrolids' => ['autograntenrol', 'enroloptions']];
+        foreach ($sourcefields as $name => $of) {
+            $options = $this->_customdata[$of[1]];
+            unset($options[0]);
+            $mform->addElement('autocomplete', $name, get_string($of[0], 'confcheckin'), $options, [
+                'multiple'          => true,
+                'noselectionstring' => get_string('none'),
+            ]);
+            $mform->setType($name, PARAM_INT);
+        }
 
         $mform->addElement('header', 'eligibilityheader', get_string('eligibilityheader', 'confcheckin'));
         $mform->addHelpButton('eligibilityheader', 'eligibilityheader', 'confcheckin');
@@ -205,6 +227,16 @@ class tickettype_form extends \moodleform {
             false,
             $editing ? get_string('savechanges') : get_string('addtickettype', 'confcheckin')
         );
+    }
+
+    /**
+     * The ids chosen in a multiple select, from its submitted value.
+     *
+     * @param mixed $value The field's value: a list of ids, or empty
+     * @return int[]
+     */
+    public static function selected_ids($value): array {
+        return array_values(array_unique(array_filter(array_map('intval', (array) $value))));
     }
 
     /**
@@ -261,8 +293,10 @@ class tickettype_form extends \moodleform {
             $errors['validto'] = get_string('error:validtobeforevalidfrom', 'confcheckin');
         }
 
-        if (!empty($data['groupid']) && !empty($data['enrolid'])) {
-            $errors['enrolid'] = get_string('error:autograntexclusive', 'confcheckin');
+        $groupids = self::selected_ids($data['groupids'] ?? []);
+        $enrolids = self::selected_ids($data['enrolids'] ?? []);
+        if ($groupids && $enrolids) {
+            $errors['enrolids'] = get_string('error:autograntexclusive', 'confcheckin');
         }
 
         if (!empty($data['eligibilitygroupid']) && !empty($data['eligibilityenrolid'])) {
@@ -274,17 +308,11 @@ class tickettype_form extends \moodleform {
         // not bound by what the select rendered -- re-check the submitted id is one of
         // the options actually offered, so a crafted request naming another course's
         // group/enrolment instance is rejected here rather than silently accepted.
-        if (
-            !empty($data['groupid'])
-                && !array_key_exists((int) $data['groupid'], $this->_customdata['groupoptions'])
-        ) {
-            $errors['groupid'] = get_string('error:invalidautogrant', 'confcheckin');
+        if (array_diff($groupids, array_keys($this->_customdata['groupoptions']))) {
+            $errors['groupids'] = get_string('error:invalidautogrant', 'confcheckin');
         }
-        if (
-            !empty($data['enrolid'])
-                && !array_key_exists((int) $data['enrolid'], $this->_customdata['enroloptions'])
-        ) {
-            $errors['enrolid'] = get_string('error:invalidautogrant', 'confcheckin');
+        if (array_diff($enrolids, array_keys($this->_customdata['enroloptions']))) {
+            $errors['enrolids'] = get_string('error:invalidautogrant', 'confcheckin');
         }
         if (
             !empty($data['eligibilitygroupid'])

@@ -16,6 +16,8 @@
 
 namespace mod_confcheckin\table;
 
+use mod_confcheckin\local\documents;
+
 /**
  * The ticket type table (tickettypes.php).
  *
@@ -39,10 +41,13 @@ class tickettypes_table extends array_table {
         parent::__construct(self::TABLES['tickettypes'], $baseurl, [
             'name'          => get_string('tickettypename', 'confcheckin'),
             'price'         => get_string('price', 'confcheckin'),
-            'capacity'      => get_string('capacity', 'confcheckin'),
+            'capacity'      => get_string('issuedcapacity', 'confcheckin'),
             'maxperuser'    => get_string('maxperuser', 'confcheckin'),
             'presenteronly' => get_string('presenteronly', 'confcheckin'),
             'visible'       => get_string('visible', 'confcheckin'),
+            'issuable'      => get_string('issuable', 'confcheckin'),
+            'isconference'  => get_string('isconference', 'confcheckin'),
+            'documents'     => get_string('documents', 'confcheckin'),
             'autogrant'     => get_string('autogrant', 'confcheckin'),
             'eligibility'   => get_string('eligibilityheader', 'confcheckin'),
             'addtogroup'    => get_string('addtogroupheader', 'confcheckin'),
@@ -63,10 +68,18 @@ class tickettypes_table extends array_table {
         $unlimited = PHP_INT_MAX;
         $this->add_sortable_row($cells, [
             'price'         => (float) $tickettype->price,
-            'capacity'      => $tickettype->capacity === null ? $unlimited : (int) $tickettype->capacity,
+            // The number the cell starts with.
+            'capacity'      => (int) $tickettype->soldcount,
             'maxperuser'    => $tickettype->maxperuser === null ? $unlimited : (int) $tickettype->maxperuser,
             'presenteronly' => (int) $tickettype->presenteronly,
             'visible'       => (int) $tickettype->visible,
+            'issuable'      => (int) $tickettype->issuable,
+            'isconference'  => (int) $tickettype->isconference,
+            // By how many documents the type gives.
+            'documents'     => count(array_filter(
+                array_keys(documents::FIELDS),
+                static fn (string $document): bool => documents::gives($tickettype, $document)
+            )),
         ]);
     }
 }

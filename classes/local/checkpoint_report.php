@@ -219,10 +219,11 @@ class checkpoint_report {
            ORDER BY tt.sortorder, t.id',
             [$this->checkpoint->confcheckin]
         );
+        $admitting = array_flip(checkpoint_service::admitting_type_ids($this->checkpoint));
         $held = [];
         foreach ($tickets as $ticket) {
             $userid = (int) $ticket->userid;
-            if (isset($entered[$userid]) || !checkpoint_service::admits($this->checkpoint, (int) $ticket->tickettypeid)) {
+            if (isset($entered[$userid]) || !isset($admitting[(int) $ticket->tickettypeid])) {
                 continue;
             }
             $held[$userid][] = $this->text($ticket->typename);

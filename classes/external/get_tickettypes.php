@@ -21,6 +21,8 @@ use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
+use mod_confcheckin\local\autogrant;
+use mod_confcheckin\local\documents;
 use mod_confcheckin\local\marker;
 use mod_confcheckin\local\placeholder;
 
@@ -37,8 +39,7 @@ class get_tickettypes extends external_api {
 
     /** @var string[] Columns that are empty when they set no limit or link. */
     private const OPTIONAL = [
-        'capacity', 'maxperuser', 'validfrom', 'validto', 'groupid', 'enrolid', 'eligibilitygroupid', 'eligibilityenrolid',
-        'addtogroupid',
+        'capacity', 'maxperuser', 'validfrom', 'validto', 'eligibilitygroupid', 'eligibilityenrolid', 'addtogroupid',
     ];
 
     /**
@@ -82,12 +83,20 @@ class get_tickettypes extends external_api {
                 'hasmarkerimage' => (bool) marker::get_image_file($context, (int) $type->id),
                 'placeholder'    => placeholder::wrap(marker::placeholder_name((int) $type->id)),
             ];
+            foreach (documents::SWITCHES as $field) {
+                $row[$field] = (bool) $type->$field;
+            }
             foreach (self::NUMBERS as $field) {
                 $row[$field] = (int) $type->$field;
             }
             foreach (self::OPTIONAL as $field) {
                 // A capacity of 0 is sold out, not unlimited.
                 $row[$field] = $type->$field === null ? null : (int) $type->$field;
+            }
+            // The lists, and the first of each, which is all that 0.3.0 had.
+            foreach (autogrant::sources((int) $type->id) as $field => $ids) {
+                $row[$field] = $ids[0] ?? null;
+                $row[$field . 's'] = $ids;
             }
             $result[] = $row;
         }
@@ -117,11 +126,25 @@ class get_tickettypes extends external_api {
             'maxperuser'         => $optional('How many one person can hold; null for no limit'),
             'validfrom'          => $optional('Available from this time; null for no start'),
             'validto'            => $optional('Available until this time; null for no end'),
+            'issuable'           => new external_value(PARAM_BOOL, 'Whether tickets can be issued now, whatever the dates'),
+            'isconference'       => new external_value(PARAM_BOOL, 'Whether it is for attending the conference: one per person'),
+            'givesbadge'         => new external_value(PARAM_BOOL, 'Whether it gives a badge'),
+            'givesticket'        => new external_value(PARAM_BOOL, 'Whether it gives a ticket PDF'),
+            'givesreceipt'       => new external_value(PARAM_BOOL, 'Whether it gives a receipt when bought'),
+            'givescertificate'   => new external_value(PARAM_BOOL, 'Whether it gives the certificate after check-in'),
             'markertext'         => new external_value(PARAM_TEXT, 'The text of its badge marker, or empty'),
             'hasmarkerimage'     => new external_value(PARAM_BOOL, 'Whether its badge marker has an image'),
             'placeholder'        => new external_value(PARAM_RAW, 'What prints its badge marker in a template'),
-            'groupid'            => $optional('Given to the members of this group'),
-            'enrolid'            => $optional('Given to users of this enrolment method'),
+            'groupid'            => $optional('The first of groupids'),
+            'groupids'           => new external_multiple_structure(
+                new external_value(PARAM_INT, 'Group id'),
+                'Given to the members of these groups'
+            ),
+            'enrolid'            => $optional('The first of enrolids'),
+            'enrolids'           => new external_multiple_structure(
+                new external_value(PARAM_INT, 'Enrolment method instance id'),
+                'Given to users of these enrolment methods'
+            ),
             'eligibilitygroupid' => $optional('Only members of this group may get it'),
             'eligibilityenrolid' => $optional('Only users of this enrolment method may get it'),
             'addtogroupid'       => $optional('Holders are added to this group'),

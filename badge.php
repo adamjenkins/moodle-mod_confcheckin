@@ -72,7 +72,7 @@ if ($type === 'badge') {
     // A person wears one badge whichever of their tickets the link names
     // (MoodleMoot 2027 spec item 4): print it from their badge ticket, same holder,
     // so its QR code and the bulk ZIP's agree -- see ticket_service::get_badge_ticket().
-    $ticket = ticket_service::get_badge_ticket((int) $confcheckin->id, (int) $ticket->userid) ?? $ticket;
+    $ticket = ticket_service::get_badge_ticket((int) $confcheckin->id, (int) $ticket->userid);
 }
 
 $tickettype = $DB->get_record('confcheckin_tickettype', ['id' => $ticket->tickettypeid], '*', MUST_EXIST);

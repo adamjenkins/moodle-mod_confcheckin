@@ -17,7 +17,7 @@
 namespace mod_confcheckin\table;
 
 /**
- * The check-in report's table (report.php): every enrolled user, their ticket types,
+ * The table of people in the tickets and check-in report (report.php): their tickets,
  * whether and when they checked in, and the check-in toggle.
  *
  * Sortable by name (first or last), ticket type, checked in and check-in time; the
@@ -40,12 +40,7 @@ class report_table extends array_table {
      * @param bool $withtoggle Whether the check-in toggle column is shown
      */
     public function __construct(\moodle_url $baseurl, int $courseid, bool $withtoggle) {
-        $columns = [
-            'fullname'    => get_string('fullname'),
-            'tickettype'  => get_string('tickettypename', 'confcheckin'),
-            'checkedin'   => get_string('checkedin', 'confcheckin'),
-            'checkintime' => get_string('checkintime', 'confcheckin'),
-        ];
+        $columns = self::columns();
         if ($withtoggle) {
             $columns['toggle'] = '';
         }
@@ -54,52 +49,74 @@ class report_table extends array_table {
     }
 
     /**
-     * Adds one enrolled user's row.
+     * The data columns, also those of the download.
+     *
+     * @return string[] Column => header
+     */
+    public static function columns(): array {
+        return [
+            'fullname'    => get_string('fullname'),
+            'tickettype'  => get_string('tickettypename', 'confcheckin'),
+            'origin'      => get_string('origin', 'confcheckin'),
+            'issued'      => get_string('ticketsissued', 'confcheckin'),
+            'checkedin'   => get_string('checkedin', 'confcheckin'),
+            'checkintime' => get_string('checkintime', 'confcheckin'),
+        ];
+    }
+
+    /**
+     * Adds one person's row, with a line for each ticket they hold.
      *
      * @param \stdClass $user The user, with the name fields
      * @param \stdClass[] $tickets The user's tickets in this activity (from
-     *     checkin_service::get_tickets_by_user()), possibly none
+     *     checkin_service::get_tickets_by_user()), possibly none, each with an optional revokehtml link
      * @param string $togglehtml The check-in toggle, or ''
+     * @param int|null $attended When they checked in to the conference, or null
+     * @param bool $notactive Whether they hold a ticket but are no longer an active participant
      * @return void
      */
-    public function add_user(\stdClass $user, array $tickets, string $togglehtml = ''): void {
+    public function add_user(
+        \stdClass $user,
+        array $tickets,
+        string $togglehtml = '',
+        ?int $attended = null,
+        bool $notactive = false
+    ): void {
         $profileurl = new \moodle_url('/user/view.php', ['id' => $user->id, 'course' => $this->courseid]);
         // Escaped for defence in depth: names are PARAM_NOTAGS on input, but nothing
         // here should rely on that (security audit 2026-10-28, F7).
         $namehtml = \html_writer::link($profileurl, s(fullname($user)));
-
-        $ischeckedin = false;
-        $latestcheckintime = null;
-        $checkintimetext = '-';
-        if ($tickets) {
-            $tickettypetext = implode(', ', array_unique(array_map(
-                fn($ticket) => format_string($ticket->tickettypename),
-                $tickets
-            )));
-            $checkedintickets = array_filter($tickets, fn($ticket) => $ticket->checkedintime !== null);
-            if ($checkedintickets) {
-                $ischeckedin = true;
-                $latestcheckintime = max(array_map(fn($ticket) => (int) $ticket->checkedintime, $checkedintickets));
-                // Attendance is per person (2026-12-15): every ticket carries the same time.
-                $checkintimetext = userdate($latestcheckintime);
-            }
-        } else {
-            $tickettypetext = get_string('noticketheld', 'confcheckin');
+        if ($notactive) {
+            $namehtml .= ' (' . get_string('ticketreport:notactive', 'confcheckin') . ')';
         }
 
+        $lines = static fn (callable $line): string => implode('<br>', array_map($line, $tickets));
         $this->add_sortable_row(
             [
                 'fullname'    => $namehtml,
-                'tickettype'  => $tickettypetext,
-                'checkedin'   => $ischeckedin ? get_string('yes') : get_string('no'),
-                'checkintime' => $checkintimetext,
+                'tickettype'  => $tickets
+                    ? $lines(fn($ticket) => format_string($ticket->tickettypename)
+                        . (isset($ticket->revokehtml) ? ' ' . $ticket->revokehtml : ''))
+                    : get_string('noticketheld', 'confcheckin'),
+                'origin'      => $lines(fn($ticket) => s(get_string('origin:' . $ticket->origin, 'confcheckin'))),
+                'issued'      => $lines(fn($ticket) => userdate(
+                    (int) $ticket->timecreated,
+                    get_string('strftimedatetimeshort', 'langconfig')
+                )),
+                'checkedin'   => $attended !== null ? get_string('yes') : get_string('no'),
+                'checkintime' => $attended !== null ? userdate($attended) : '-',
                 'toggle'      => $togglehtml,
             ],
             self::name_sort_values($user) + [
-                // Yes/No as 1/0 (translated text would not group the same in every
-                // language), and the raw time, not the formatted date.
-                'checkedin'   => (int) $ischeckedin,
-                'checkintime' => $latestcheckintime,
+                // The names alone, without the Revoke links.
+                'tickettype'  => $tickets
+                    ? implode(', ', array_map(fn($ticket) => $ticket->tickettypename, $tickets))
+                    : get_string('noticketheld', 'confcheckin'),
+                // The raw first time, not the formatted date, and Yes/No as 1/0 (translated text
+                // would not group the same in every language).
+                'issued'      => $tickets ? min(array_map(fn($ticket) => (int) $ticket->timecreated, $tickets)) : null,
+                'checkedin'   => (int) ($attended !== null),
+                'checkintime' => $attended,
             ]
         );
     }

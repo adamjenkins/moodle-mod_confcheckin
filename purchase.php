@@ -42,9 +42,11 @@
 require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
-use mod_confcheckin\local\checkin_service;
+use mod_confcheckin\local\conference_ticket;
+use mod_confcheckin\local\documents;
 use mod_confcheckin\local\eligibility;
 use mod_confcheckin\local\instance_helper;
+use mod_confcheckin\local\scan_service;
 use mod_confcheckin\local\ticket_service;
 use mod_confcheckin\table\mytickets_table;
 
@@ -127,7 +129,7 @@ $mytickets = $DB->get_records(
     'timecreated ASC'
 );
 if ($mytickets) {
-    $tickettypenames = $DB->get_records_menu('confcheckin_tickettype', ['confcheckin' => $confcheckin->id], '', 'id, name');
+    $mytickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id]);
     $canviewowncertificate = has_capability('mod/confcheckin:viewowncertificate', $context);
     echo $OUTPUT->heading(get_string('mytickets', 'confcheckin'), $headinglevel + 1);
     // Every data column sortable (owner, 2026-12-05): classes/table/mytickets_table.php.
@@ -136,14 +138,21 @@ if ($mytickets) {
     // One badge per person (MoodleMoot 2027 spec item 4): only the badge ticket's row
     // offers it; the badge shows the other tickets' markers.
     $mybadgeticket = ticket_service::get_badge_ticket((int) $confcheckin->id, (int) $USER->id);
+    // Each ticket is checked in where it admits: the dinner ticket at the dinner.
+    $checkins = scan_service::ticket_checkin_times((int) $confcheckin->id, (int) $USER->id);
+    $attended = scan_service::has_attended((int) $confcheckin->id, (int) $USER->id);
     foreach ($mytickets as $ticket) {
-        $downloadtypes = ($mybadgeticket && (int) $mybadgeticket->id === (int) $ticket->id) ? ['badge', 'ticket'] : ['ticket'];
-        if ($ticket->origin === 'purchase') {
+        $tickettype = $mytickettypes[$ticket->tickettypeid] ?? null;
+        $gives = static fn (string $document): bool => $tickettype && documents::gives($tickettype, $document);
+        $downloadtypes = ($mybadgeticket && (int) $mybadgeticket->id === (int) $ticket->id) ? ['badge'] : [];
+        if ($gives('ticket')) {
+            $downloadtypes[] = 'ticket';
+        }
+        if ($ticket->origin === 'purchase' && $gives('receipt')) {
             // No receipt for free/promo tickets -- Phase 4.3 decision, see badge.php.
             $downloadtypes[] = 'receipt';
         }
-        $ischeckedin = checkin_service::has_checked_in((int) $ticket->id);
-        if ($ischeckedin && $canviewowncertificate) {
+        if ($attended && $canviewowncertificate && $gives('certificate')) {
             $downloadtypes[] = 'certificate';
         }
         $downloadlinks = [];
@@ -156,8 +165,8 @@ if ($mytickets) {
 
         $mytable->add_ticket(
             $ticket,
-            format_string($tickettypenames[$ticket->tickettypeid] ?? '?'),
-            $ischeckedin,
+            format_string($tickettype->name ?? '?'),
+            isset($checkins[(int) $ticket->id]),
             implode(' | ', $downloadlinks)
         );
     }
@@ -246,12 +255,19 @@ foreach ($tickettypes as $tickettype) {
         }
     }
 
-    if (!$withinwindow) {
+    if (!$tickettype->issuable) {
+        echo $OUTPUT->notification(get_string('error:notissuable', 'confcheckin'), 'warning');
+    } else if (!$withinwindow) {
         echo $OUTPUT->notification(get_string('error:notavailable', 'confcheckin'), 'warning');
     } else if (!$haspcapacity) {
         echo $OUTPUT->notification(get_string('soldout', 'confcheckin'), 'warning');
     } else if ($reachedmaxperuser) {
         echo $OUTPUT->notification(get_string('maxperuserreached', 'confcheckin'), 'warning');
+    } else if ($heldticket = conference_ticket::blocking($tickettype, (int) $USER->id)) {
+        echo $OUTPUT->notification(
+            get_string('error:hasconferenceticket', 'confcheckin', format_string($heldticket->typename)),
+            'info'
+        );
     } else if ($isfree) {
         echo html_writer::tag('p', get_string('free', 'confcheckin'), ['class' => 'fw-bold']);
         echo html_writer::start_tag('form', ['method' => 'post', 'action' => $pageurl->out(false)]);

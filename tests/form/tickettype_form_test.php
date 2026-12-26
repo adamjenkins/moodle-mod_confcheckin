@@ -61,8 +61,8 @@ final class tickettype_form_test extends advanced_testcase {
             'validto'       => 0,
             'sortorder'     => 0,
             'visible'       => 1,
-            'groupid'             => 0,
-            'enrolid'             => 0,
+            'groupids'            => [],
+            'enrolids'            => [],
             'eligibilitygroupid'  => 0,
             'eligibilityenrolid'  => 0,
         ], $overrides);
@@ -221,21 +221,21 @@ final class tickettype_form_test extends advanced_testcase {
 
         $form = new tickettype_form(null, self::FORM_CUSTOMDATA);
 
-        $errors = $form->validation($this->base_data(['groupid' => 5, 'enrolid' => 7]), []);
-        $this->assertArrayHasKey('enrolid', $errors);
+        $errors = $form->validation($this->base_data(['groupids' => [5], 'enrolids' => [7]]), []);
+        $this->assertArrayHasKey('enrolids', $errors);
 
-        $errors = $form->validation($this->base_data(['groupid' => 5, 'enrolid' => 0]), []);
-        $this->assertArrayNotHasKey('enrolid', $errors);
+        $errors = $form->validation($this->base_data(['groupids' => [5], 'enrolids' => []]), []);
+        $this->assertArrayNotHasKey('enrolids', $errors);
 
-        $errors = $form->validation($this->base_data(['groupid' => 0, 'enrolid' => 7]), []);
-        $this->assertArrayNotHasKey('enrolid', $errors);
+        $errors = $form->validation($this->base_data(['groupids' => [], 'enrolids' => [7]]), []);
+        $this->assertArrayNotHasKey('enrolids', $errors);
 
-        $errors = $form->validation($this->base_data(['groupid' => 0, 'enrolid' => 0]), []);
+        $errors = $form->validation($this->base_data(['groupids' => [], 'enrolids' => []]), []);
         $this->assertSame([], $errors);
     }
 
     /**
-     * A groupid/enrolid not among the options this course's select was actually
+     * A group or enrolment method not among the options this course's select was actually
      * rendered with (e.g. one belonging to a different course) is rejected, even
      * though it's individually well-formed -- a crafted POST must not be able to
      * link a ticket type to another course's group or enrolment method.
@@ -245,16 +245,16 @@ final class tickettype_form_test extends advanced_testcase {
 
         $form = new tickettype_form(null, self::FORM_CUSTOMDATA);
 
-        $errors = $form->validation($this->base_data(['groupid' => 999, 'enrolid' => 0]), []);
-        $this->assertArrayHasKey('groupid', $errors);
+        $errors = $form->validation($this->base_data(['groupids' => [5, 999], 'enrolids' => []]), []);
+        $this->assertArrayHasKey('groupids', $errors);
 
-        $errors = $form->validation($this->base_data(['groupid' => 0, 'enrolid' => 999]), []);
-        $this->assertArrayHasKey('enrolid', $errors);
+        $errors = $form->validation($this->base_data(['groupids' => [], 'enrolids' => [999]]), []);
+        $this->assertArrayHasKey('enrolids', $errors);
     }
 
     /**
      * The eligibility requirement's group and enrolment method are mutually
-     * exclusive (user request, 2026-07-06), same rule as auto-grant's groupid/enrolid
+     * exclusive (user request, 2026-07-06), same rule as auto-grant's groups/methods
      * above but a wholly separate pair of fields.
      */
     public function test_eligibility_group_and_enrol_are_mutually_exclusive(): void {
@@ -278,7 +278,7 @@ final class tickettype_form_test extends advanced_testcase {
     /**
      * An eligibilitygroupid/eligibilityenrolid not among the options this course's
      * select was actually rendered with is rejected, same IDOR-prevention rule as
-     * auto-grant's groupid/enrolid above.
+     * auto-grant's groups/methods above.
      */
     public function test_eligibility_id_not_in_offered_options_is_rejected(): void {
         $this->resetAfterTest();

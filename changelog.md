@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.4.0] - 2026-12-26
+
+No reported issues or pull requests went into these changes.
+
+### Added
+
+- Four switches per ticket type for the documents it gives: `givesbadge`, `givesticket`, `givesreceipt`
+  and `givescertificate` in `confcheckin_tickettype`, all on by default. They are in the ticket type
+  form, in the list on *Manage ticket types*, in backups, and in the output of
+  `mod_confcheckin_get_tickettypes`. They apply to the holder's links, single downloads, the
+  organiser's downloads and the *Receipt amounts* page.
+- *Tickets and check-in* report: tickets issued per type and per way of getting them, filters by ticket
+  type (or no ticket), way of getting it and check-in, and a download. Ticket holders who are no longer
+  active participants are listed and counted too.
+- *Conference ticket* setting per ticket type (`isconference`, off by default, also after the upgrade).
+  A person can hold one conference ticket in an activity, whatever its type. It applies to free tickets,
+  promo codes, purchases (before the payment starts), auto-grants, door tickets and sponsors' scans. A
+  payment that completes after the person got another conference ticket is still delivered, and the
+  report warns about people who hold more than one.
+- *Manage ticket types* lists people whose auto-granted ticket was held back by that rule. Revoking the
+  ticket they hold, or deleting or unmarking its type, issues the automatic one.
+- *Revoke* for every ticket in the *Tickets and check-in* report.
+- Promo codes have a *Sponsor or company* field, and a promo code report shows who redeemed each code. The
+  field is in backups and the privacy export.
+- Auto-grant from several groups or several enrolment methods, in the new table `confcheckin_autogrant`. The
+  upgrade moves the `groupid` and `enrolid` columns of `confcheckin_tickettype` into it. A type still uses
+  either groups or methods. *Orphaned tickets* lists a holder who is in none of them.
+- *Can be issued* switch per ticket type (`issuable`, on by default). Off stops free tickets, promo codes,
+  purchases (before the payment starts), auto-grants, door tickets and sponsors' scans. Switching it on
+  gives the automatic tickets that were due.
+- `mod_confcheckin_get_tickettypes` also returns `isconference`, `issuable`, `groupids` and `enrolids`.
+  `groupid` and `enrolid` stay, as the first of each list.
+
+### Changed
+
+- The check-in report is now called *Tickets and check-in* and is linked right after *Manage ticket types*.
+- A checkpoint that counts for attendance and takes any ticket takes only conference tickets,
+  or every type when none is marked. A checkpoint with chosen types is unchanged.
+- *Check in* in the report is offered only to people with a ticket that checks in to the conference, and
+  the server refuses it for anyone else.
+- *Your tickets* shows the check-in of each ticket, not of the person.
+- Management pages no longer show the activity's description.
+- *Manage ticket types* shows the tickets issued also for a type without a capacity, and "no limit" is
+  shown as ∞ there, in promo code uses and in sponsors' allowances. The column sorts by tickets issued.
+
+### Fixed
+
+- Saving a ticket type with auto-grant stopped with an error page when the type had fewer places left than
+  people to give a ticket. Those who fit now get one, and a message counts the rest.
+- A ticket whose type adds its holder to a group was not issued, even when it was paid for, if that group
+  gives another type automatically and that type is sold out. The ticket is now issued without the other one.
+- Editing a ticket type while its auto-grant enrolment method was disabled removed the method from the type
+  without a message.
+- A ticket whose type has been deleted can be revoked. It stopped with an error page.
+- Two organisers revoking the same ticket at the same moment lowered the number of tickets issued twice.
+
 ## [0.3.0] - 2026-12-26
 
 No reported issues or pull requests went into these changes.

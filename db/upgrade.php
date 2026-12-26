@@ -458,5 +458,73 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122601, 'confcheckin');
     }
 
+    if ($oldversion < 2026122602) {
+        // Which documents a ticket type gives. All on, so existing activities work as before.
+        $table = new xmldb_table('confcheckin_tickettype');
+        $previous = 'markertext';
+        foreach (['givesbadge', 'givesticket', 'givesreceipt', 'givescertificate'] as $name) {
+            $field = new xmldb_field($name, XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', $previous);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+            $previous = $name;
+        }
+        upgrade_mod_savepoint(true, 2026122602, 'confcheckin');
+    }
+
+    if ($oldversion < 2026122603) {
+        // Which ticket types are for attending the conference: none until the organiser says so,
+        // because marking a banquet type by guess would stop conference ticket holders buying it.
+        $table = new xmldb_table('confcheckin_tickettype');
+        $field = new xmldb_field('isconference', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'markertext');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        // Who a promo code was given to, for the promo code report.
+        $table = new xmldb_table('confcheckin_promocode');
+        $field = new xmldb_field('sponsor', XMLDB_TYPE_CHAR, '255', null, null, null, null, 'tickettypeid');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026122603, 'confcheckin');
+    }
+
+    if ($oldversion < 2026122604) {
+        // The organiser's switch to stop issuing a type. On, so existing activities work as before.
+        $types = new xmldb_table('confcheckin_tickettype');
+        $field = new xmldb_field('issuable', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'isconference');
+        if (!$dbman->field_exists($types, $field)) {
+            $dbman->add_field($types, $field);
+        }
+
+        // Auto-grant from several groups or enrolment methods: the two columns become a table.
+        $table = new xmldb_table('confcheckin_autogrant');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+        $table->add_field('tickettypeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+        $table->add_field('groupid', XMLDB_TYPE_INTEGER, '10');
+        $table->add_field('enrolid', XMLDB_TYPE_INTEGER, '10');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('tickettypeid', XMLDB_KEY_FOREIGN, ['tickettypeid'], 'confcheckin_tickettype', ['id']);
+        $table->add_index('groupid', XMLDB_INDEX_NOTUNIQUE, ['groupid']);
+        $table->add_index('enrolid', XMLDB_INDEX_NOTUNIQUE, ['enrolid']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+        foreach (['groupid', 'enrolid'] as $name) {
+            $field = new xmldb_field($name);
+            if (!$dbman->field_exists($types, $field)) {
+                continue;
+            }
+            // Cleared first: an upgrade that stopped half way may have copied some already.
+            $DB->delete_records_select('confcheckin_autogrant', "$name IS NOT NULL");
+            $DB->execute(
+                "INSERT INTO {confcheckin_autogrant} (tickettypeid, $name)
+                      SELECT id, $name FROM {confcheckin_tickettype} WHERE $name > 0"
+            );
+            $dbman->drop_field($types, $field);
+        }
+        upgrade_mod_savepoint(true, 2026122604, 'confcheckin');
+    }
+
     return true;
 }

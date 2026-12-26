@@ -136,7 +136,7 @@ class pass_service {
     }
 
     /**
-     * The pass a manager may reissue from the check-in report: this person's in this activity,
+     * The pass a manager may reissue from the tickets and check-in report: this person's in this activity,
      * and only for a holder in the manager's groups.
      *
      * @param \cm_info|\stdClass $cm The activity's course module

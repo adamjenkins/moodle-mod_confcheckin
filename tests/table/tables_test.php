@@ -117,7 +117,8 @@ final class tables_test extends advanced_testcase {
             $table = new report_table(new \moodle_url('/mod/confcheckin/report.php'), (int) $course->id, true);
             $this->sort_by($table, $column, $direction);
             foreach ([$ann, $bob, $cat] as $user) {
-                $table->add_user($user, $tickets[(int) $user->id] ?? [], 'toggle');
+                $held = $tickets[(int) $user->id] ?? [];
+                $table->add_user($user, $held, 'toggle', $held ? $held[0]->checkedintime : null);
             }
             return $table;
         };
@@ -168,8 +169,8 @@ final class tables_test extends advanced_testcase {
     }
 
     /**
-     * Ticket types keep their manual sort order unsorted, sort by price, capacity
-     * (unlimited last), visible and name, and a header sort never writes sortorder.
+     * Ticket types keep their manual sort order unsorted, sort by price, tickets
+     * issued, visible and name, and a header sort never writes sortorder.
      */
     public function test_tickettypes_table_sorts_without_changing_sortorder(): void {
         global $DB;
@@ -177,9 +178,12 @@ final class tables_test extends advanced_testcase {
         $course = $this->getDataGenerator()->create_course(['summary' => '']);
         $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
         $id = (int) $confcheckin->id;
-        $this->create_tickettype($id, ['name' => 'moot27c_ Student', 'price' => '1000.00', 'capacity' => 50, 'sortorder' => 1]);
-        $this->create_tickettype($id, ['name' => 'moot27c_ Full', 'price' => '9000.00', 'capacity' => null, 'sortorder' => 0]);
-        $this->create_tickettype($id, ['name' => 'moot27c_ Day', 'price' => '500.00', 'capacity' => 200, 'sortorder' => 2,
+        $this->create_tickettype($id, ['name' => 'moot27c_ Student', 'price' => '1000.00', 'capacity' => 50, 'sortorder' => 1,
+            'soldcount' => 3]);
+        $this->create_tickettype($id, ['name' => 'moot27c_ Full', 'price' => '9000.00', 'capacity' => null, 'sortorder' => 0,
+            'soldcount' => 23]);
+        $this->create_tickettype($id, ['name' => 'moot27c_ Day', 'price' => '500.00',
+            'capacity' => 200, 'sortorder' => 2, 'soldcount' => 7,
             'visible' => 0]);
 
         $build = function (?string $column, int $direction = SORT_ASC) use ($DB, $id): tickettypes_table {
@@ -221,9 +225,12 @@ final class tables_test extends advanced_testcase {
     public function test_promocodes_table_sorts(): void {
         $this->resetAfterTest();
         $codes = [
-            (object) ['code' => 'MOOT27C_B', 'timesused' => 5, 'maxuses' => null, 'timeexpires' => null],
-            (object) ['code' => 'MOOT27C_A', 'timesused' => 9, 'maxuses' => 10, 'timeexpires' => 2000000000],
-            (object) ['code' => 'MOOT27C_C', 'timesused' => 0, 'maxuses' => 1, 'timeexpires' => 1900000000],
+            (object) ['code' => 'MOOT27C_B', 'sponsor' => 'Acme', 'timesused' => 5, 'maxuses' => null,
+                'timeexpires' => null],
+            (object) ['code' => 'MOOT27C_A', 'sponsor' => null, 'timesused' => 9, 'maxuses' => 10,
+                'timeexpires' => 2000000000],
+            (object) ['code' => 'MOOT27C_C', 'sponsor' => null, 'timesused' => 0, 'maxuses' => 1,
+                'timeexpires' => 1900000000],
         ];
         $build = function (string $column, int $direction = SORT_ASC) use ($codes): promocodes_table {
             $table = new promocodes_table(new \moodle_url('/mod/confcheckin/promocodes.php'));
@@ -240,6 +247,7 @@ final class tables_test extends advanced_testcase {
         $this->assertSame(['MOOT27C_C', 'MOOT27C_B', 'MOOT27C_A'], $order($build('uses')));
         $this->assertSame(['MOOT27C_C', 'MOOT27C_A', 'MOOT27C_B'], $order($build('timeexpires')));
         $this->assertSame(['MOOT27C_B', 'MOOT27C_A', 'MOOT27C_C'], $order($build('timeexpires', SORT_DESC)));
+        $this->assertSame(['0 / 1', '5 / ∞Unlimited', '9 / 10'], $this->column_text($build('uses'), 'uses'));
         $this->assertFalse($build('code')->is_sortable('actions'));
     }
 

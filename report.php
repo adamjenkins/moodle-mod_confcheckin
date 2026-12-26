@@ -15,40 +15,18 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Check-in report for mod_confcheckin (user request, 2026-07-08), gated on
- * mod/confcheckin:viewreport (editingteacher/manager only, per
- * db/access.php).
+ * Tickets and check-in, the organiser's report (mod/confcheckin:viewreport): how many tickets of
+ * each type were issued and how people got them, and everyone with their tickets and whether they
+ * have checked in to the conference. Until 0.4.0 it was the check-in report.
  *
- * Lists every user ENROLLED IN THE COURSE, not just ticket holders -- this is
- * deliberate: a plain "ticket holders and their check-in status" report could
- * only ever show people who already have a ticket, but the request was
- * specifically to also surface people who have NOT checked in, which includes
- * both "has a ticket but hasn't shown up yet" and "no ticket at all". Starting
- * from the full enrolled-user list is what makes both of those visible in one
- * place, alongside who's already checked in and when.
+ * The list has every active participant of the course, those without a ticket too, so that it also
+ * shows who is missing. A ticket holder who is no longer an active participant is listed as such,
+ * unless the page shows one group only. Filters: ticket type (or no ticket), how the ticket was
+ * obtained, and checked in or not.
  *
- * Two enhancements added the same day, both user-requested:
- * - Sortable columns. First client-side (amd/src/report_table.js); since 2026-12-05
- *   (owner: every table sortable, the sort kept the core way) a core flexible_table
- *   sorted in PHP, classes/table/report_table.php: the rows combine
- *   get_enrolled_users() with a separate ticket/check-in query, not one SQL result a
- *   table_sql could order, and course-sized lists need no paging.
- * - A manual check-in/remove-check-in toggle, gated separately on
- *   mod/confcheckin:scancheckin (the same capability the QR scanner itself
- *   requires -- viewing the report and recording a check-in are different
- *   actions, even though today's archetype defaults happen to grant both to
- *   the same roles). Implemented as a plain GET link + sesskey + redirect,
- *   the exact pattern orphanedtickets.php's own revoke-ticket action already
- *   uses, rather than introducing a new AJAX external function/web service
- *   for a single button. Only ever acts on a ticket a report row already
- *   shows (re-scoped to this instance below before use, same as every other
- *   caller-supplied id in this project -- see RELATIONS.md), never issues a
- *   new ticket: a user with no ticket at all has nothing here for the toggle
- *   to act on, and the button does not appear for them. A user holding more
- *   than one ticket (a rare edge case -- see get_tickets_by_user()'s own
- *   docblock) has the toggle act on their earliest-issued ticket only; the
- *   report's own aggregated Checked in/Check-in time columns still correctly
- *   reflect ALL of their tickets either way.
+ * Check in / Remove check-in (mod/confcheckin:scancheckin, as the scanner) records the check-in to
+ * the conference, so it is offered only for a ticket that a checkpoint counting for attendance
+ * takes. A dinner ticket is checked in at the dinner's own checkpoint (owner, 2026-12-26).
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -59,25 +37,46 @@ require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\local\checkin_service;
+use mod_confcheckin\local\conference_ticket;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\pass_service;
+use mod_confcheckin\local\scan_service;
+use mod_confcheckin\local\ticket_report;
+use mod_confcheckin\local\ticket_service;
 use mod_confcheckin\table\report_table;
+use mod_confcheckin\table\ticketsummary_table;
 
 $id = required_param('id', PARAM_INT);
 $toggleticketid = optional_param('togglecheckin', 0, PARAM_INT);
 $targetstate = optional_param('checkedin', 0, PARAM_BOOL);
 $reissueuserid = optional_param('reissuepass', 0, PARAM_INT);
+$revokeid = optional_param('revoke', 0, PARAM_INT);
 $confirm = optional_param('confirm', 0, PARAM_BOOL);
+$tickettypeid = optional_param('tickettype', 0, PARAM_INT);
+$origin = optional_param('origin', '', PARAM_ALPHA);
+$status = optional_param('status', '', PARAM_ALPHA);
+$download = optional_param('download', '', PARAM_ALPHA);
 
 require_login();
 
 [$course, $cm, $context, $confcheckin] = instance_helper::require_viewreport($id);
 
-$pageurl = new moodle_url('/mod/confcheckin/report.php', ['id' => $cm->id]);
+if ($tickettypeid && !in_array($tickettypeid, [ticket_report::NO_TICKET, ticket_report::SEVERAL], true)) {
+    instance_helper::require_tickettype_in_instance((int) $confcheckin->id, $tickettypeid);
+}
+$origin = in_array($origin, ticket_service::ORIGINS, true) ? $origin : '';
+$status = in_array($status, ticket_report::STATUSES, true) ? $status : '';
+
+// The filters stay in every link of the page: sorting, checking in, the group menu.
+$baseurl = new moodle_url('/mod/confcheckin/report.php', ['id' => $cm->id]);
+$filters = array_filter(['tickettype' => $tickettypeid, 'origin' => $origin, 'status' => $status]);
+$pageurl = new moodle_url($baseurl, $filters);
 $PAGE->set_url($pageurl);
-$PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('checkinreport', 'confcheckin'));
+$PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('ticketreport', 'confcheckin'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
+// The description belongs on the activity page; here it is in the way (owner, 2026-12-26).
+$PAGE->activityheader->set_description('');
 
 $cantogglecheckin = has_capability('mod/confcheckin:scancheckin', $context);
 // Reissuing a pass (a lost or photographed badge) is for the people who manage the tickets.
@@ -108,6 +107,35 @@ if ($toggleticketid) {
     redirect($pageurl);
 }
 
+if ($revokeid) {
+    // Someone got the wrong ticket: the organiser takes it back, then they can get the right one.
+    require_capability('mod/confcheckin:managetickettypes', $context);
+    $ticket = $DB->get_record('confcheckin_ticket', ['id' => $revokeid, 'confcheckin' => $confcheckin->id]);
+    if (!$ticket || !instance_helper::can_access_holder($cm, $context, (int) $ticket->userid, (int) $USER->id)) {
+        throw new \moodle_exception('error:invalidticket', 'confcheckin');
+    }
+    if (!$confirm) {
+        $holder = core_user::get_user((int) $ticket->userid, '*', MUST_EXIST);
+        $typename = $DB->get_field('confcheckin_tickettype', 'name', ['id' => $ticket->tickettypeid]);
+        echo $OUTPUT->header();
+        echo $OUTPUT->confirm(
+            get_string('confirmrevoketype', 'confcheckin', (object) [
+                'name' => s(fullname($holder)),
+                'type' => format_string($typename),
+            ]) . ($ticket->origin === 'purchase' ? ' ' . get_string('confirmrevokepaid', 'confcheckin') : '')
+                . ($ticket->origin === 'promo' ? ' ' . get_string('confirmrevokepromo', 'confcheckin') : ''),
+            new moodle_url($pageurl, ['revoke' => $ticket->id, 'confirm' => 1, 'sesskey' => sesskey()]),
+            $pageurl
+        );
+        echo $OUTPUT->footer();
+        exit;
+    }
+    require_sesskey();
+    $issued = conference_ticket::revoke($ticket);
+    $message = trim(get_string('ticketrevoked', 'confcheckin') . ' ' . conference_ticket::granted_message($issued));
+    redirect($pageurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
+}
+
 if ($reissueuserid) {
     require_capability('mod/confcheckin:managetickettypes', $context);
     // Bound to this instance: the pass of this user in THIS activity, and in the viewer's groups.
@@ -133,41 +161,153 @@ if ($reissueuserid) {
     );
 }
 
+$notingroup = $grouprestricted && !$currentgroup;
+$users = [];
+$notactive = [];
+if (!$notingroup) {
+    // With onlyactive => true, a suspended enrolment shouldn't appear as "hasn't checked in yet"
+    // alongside people who are expected to attend. Only the fields shown are selected: u.* is
+    // megabytes on a conference-sized course.
+    $namefields = \core_user\fields::for_name()->get_required_fields();
+    $users = get_enrolled_users(
+        context_course::instance($course->id),
+        '',
+        $currentgroup ?: 0,
+        'u.id, u.' . implode(', u.', $namefields),
+        'u.lastname, u.firstname',
+        0,
+        0,
+        true
+    );
+    if (!$currentgroup) {
+        // Tickets of people who have left since: they were issued, so they are counted.
+        $holderids = $DB->get_fieldset_select('confcheckin_ticket', 'DISTINCT userid', 'confcheckin = ?', [$confcheckin->id]);
+        $goneids = array_diff($holderids, array_keys($users));
+        if ($goneids) {
+            [$insql, $params] = $DB->get_in_or_equal($goneids);
+            $notactive = $DB->get_records_select(
+                'user',
+                "deleted = 0 AND id $insql",
+                $params,
+                'lastname, firstname',
+                'id, ' . implode(', ', $namefields)
+            );
+            $users += $notactive;
+        }
+    }
+}
+$report = new ticket_report((int) $confcheckin->id, $users);
+$people = $report->people($tickettypeid, $origin, $status);
+
+if ($download !== '' && !$notingroup) {
+    // One line per ticket, and one for each person without any.
+    $rows = [];
+    foreach ($people as $user) {
+        $attended = $report->attended((int) $user->id);
+        foreach ($report->tickets_of((int) $user->id) ?: [null] as $ticket) {
+            $rows[] = [
+                'fullname'    => fullname($user),
+                'tickettype'  => $ticket
+                    ? format_string($ticket->tickettypename, true, ['context' => $context, 'escape' => false])
+                    : get_string('noticketheld', 'confcheckin'),
+                'origin'      => $ticket ? get_string('origin:' . $ticket->origin, 'confcheckin') : '',
+                'issued'      => $ticket ? userdate((int) $ticket->timecreated) : '',
+                'checkedin'   => $attended === null ? get_string('no') : get_string('yes'),
+                'checkintime' => $attended === null ? '' : userdate($attended),
+            ];
+        }
+    }
+    \core\dataformat::download_data(
+        clean_filename(format_string($confcheckin->name, true, ['context' => $context, 'escape' => false])
+            . '-' . get_string('ticketreport', 'confcheckin')),
+        $download,
+        report_table::columns(),
+        new ArrayIterator($rows),
+        fn(array $row, bool $supportshtml): array => $supportshtml ? array_map('s', $row) : $row
+    );
+    exit;
+}
+
 // The activity name is already shown by core's page/activity header (see view.php).
+$headinglevel = $PAGE->activityheader->get_heading_level();
 echo $OUTPUT->header();
-echo $OUTPUT->heading(get_string('checkinreport', 'confcheckin'), $PAGE->activityheader->get_heading_level());
-echo html_writer::tag('p', get_string('checkinreport_help', 'confcheckin'));
+echo $OUTPUT->heading(get_string('ticketreport', 'confcheckin'), $headinglevel);
+echo html_writer::tag('p', get_string('ticketreport_help', 'confcheckin'));
 
 groups_print_activity_menu($cm, $pageurl);
 
-if ($grouprestricted && !$currentgroup) {
+if ($notingroup) {
     echo $OUTPUT->notification(get_string('notingroup'), 'info');
     echo $OUTPUT->footer();
     exit;
 }
 
-$coursecontext = context_course::instance($course->id);
-// With onlyactive => true, a suspended enrolment shouldn't appear as "hasn't checked
-// in yet" alongside people who are actually expected to attend. Only id, name
-// fields and email are selected -- u.* fetched every column of every enrolled
-// user into memory, a multi-MB page on conference-sized open courses
-// (FABLE.md review, 2026-07-09).
-$reportfields = 'u.id, u.email, u.' . implode(', u.', \core_user\fields::for_name()->get_required_fields());
-$enrolledusers = get_enrolled_users(
-    $coursecontext,
-    '',
-    $currentgroup ?: 0,
-    $reportfields,
-    'u.lastname, u.firstname',
-    0,
-    0,
-    true
-);
-
-$ticketsbyuser = checkin_service::get_tickets_by_user((int) $confcheckin->id);
-
-if (!$enrolledusers) {
+if (!$users) {
     echo $OUTPUT->notification(get_string('noenrolledusers', 'confcheckin'), 'info');
+    echo $OUTPUT->footer();
+    exit;
+}
+
+$typeoptions = [0 => get_string('ticketreport:all', 'confcheckin')];
+$summary = $report->summary();
+if ($summary) {
+    echo $OUTPUT->heading(get_string('ticketsummary', 'confcheckin'), $headinglevel + 1);
+    $summarytable = new ticketsummary_table($pageurl);
+    $summarytable->setup();
+    foreach ($summary as $row) {
+        $summarytable->add_summary_row($row, $baseurl);
+        $typeoptions[$row->id] = format_string($row->name);
+    }
+    $summarytable->print_table();
+}
+$typeoptions[ticket_report::NO_TICKET] = get_string('noticketheld', 'confcheckin');
+$several = count($report->people(ticket_report::SEVERAL));
+if ($several || $tickettypeid === ticket_report::SEVERAL) {
+    $typeoptions[ticket_report::SEVERAL] = get_string('ticketreport:several', 'confcheckin');
+}
+if ($several) {
+    // Held since before the types were marked, or bought while another was being issued.
+    echo $OUTPUT->notification(
+        get_string('ticketreport:severalwarning', 'confcheckin', $several) . ' ' . html_writer::link(
+            new moodle_url($baseurl, ['tickettype' => ticket_report::SEVERAL]),
+            get_string('ticketreport:severalshow', 'confcheckin')
+        ),
+        'warning'
+    );
+}
+
+echo $OUTPUT->heading(get_string('ticketreport:people', 'confcheckin'), $headinglevel + 1);
+$originoptions = ['' => get_string('ticketreport:anyorigin', 'confcheckin')];
+foreach (ticket_service::ORIGINS as $name) {
+    $originoptions[$name] = get_string('origin:' . $name, 'confcheckin');
+}
+$filtermenus = [
+    'tickettype' => [$typeoptions, $tickettypeid, get_string('tickettypename', 'confcheckin')],
+    'origin'     => [$originoptions, $origin, get_string('origin', 'confcheckin')],
+    'status'     => [[
+        ''    => get_string('ticketreport:anystatus', 'confcheckin'),
+        'in'  => get_string('checkedin', 'confcheckin'),
+        'out' => get_string('ticketreport:notcheckedin', 'confcheckin'),
+    ], $status, get_string('checkedin', 'confcheckin')],
+];
+$menus = '';
+foreach ($filtermenus as $name => [$options, $selected, $label]) {
+    $url = new moodle_url($pageurl);
+    $url->remove_params($name);
+    $menus .= $OUTPUT->single_select($url, $name, $options, $selected, null, null, ['label' => $label]);
+}
+echo html_writer::div($menus, 'd-flex flex-wrap gap-3 mb-2');
+
+$withticket = count(array_filter($users, fn(stdClass $user): bool => (bool) $report->tickets_of((int) $user->id)));
+echo html_writer::tag('p', get_string('ticketreport:shown', 'confcheckin', (object) [
+    'shown'      => count($people),
+    'total'      => count($users),
+    'withticket' => $withticket,
+    'without'    => count($users) - $withticket,
+]));
+
+if (!$people) {
+    echo $OUTPUT->notification(get_string('ticketreport:none', 'confcheckin'), 'info');
     echo $OUTPUT->footer();
     exit;
 }
@@ -178,32 +318,30 @@ $table = new report_table($pageurl, (int) $course->id, $cantogglecheckin || $can
 $passholders = $canreissue
     ? array_flip($DB->get_fieldset_select('confcheckin_pass', 'userid', 'confcheckin = ?', [$confcheckin->id]))
     : [];
+$conferencetypes = scan_service::attendance_type_ids((int) $confcheckin->id);
 $table->setup();
 
-foreach ($enrolledusers as $user) {
-    $tickets = $ticketsbyuser[(int) $user->id] ?? [];
+foreach ($people as $user) {
+    $tickets = $report->tickets_of((int) $user->id);
+    $attended = $report->attended((int) $user->id);
 
     $togglehtml = '';
-    if ($cantogglecheckin && $tickets) {
-        // Earliest-issued ticket first (get_tickets_by_user() orders by userid
-        // then ticket type, not ticket id -- re-sort here so "the ticket the
-        // toggle acts on" is well-defined and stable) -- see this file's own
-        // docblock for why a multi-ticket holder's toggle targets only this one.
-        $ticketsbyid = $tickets;
-        usort($ticketsbyid, fn($a, $b) => $a->id <=> $b->id);
-        $primaryticket = $ticketsbyid[0];
-        $primarycheckedin = $primaryticket->checkedintime !== null;
-
-        $togglelabel = $primarycheckedin
-            ? get_string('removecheckin', 'confcheckin')
-            : get_string('checkin', 'confcheckin');
+    // Checking in needs a ticket that checks in to the conference; undoing it, any ticket.
+    $usable = $attended !== null ? $tickets : array_filter(
+        $tickets,
+        fn(stdClass $ticket): bool => in_array((int) $ticket->tickettypeid, $conferencetypes, true)
+    );
+    if ($cantogglecheckin && $usable) {
         $toggleurl = new moodle_url($pageurl, [
-            'togglecheckin' => $primaryticket->id,
-            'checkedin'     => $primarycheckedin ? 0 : 1,
+            'togglecheckin' => reset($usable)->id,
+            'checkedin'     => $attended !== null ? 0 : 1,
             'sesskey'       => sesskey(),
         ]);
-        $toggleclass = 'btn btn-sm ' . ($primarycheckedin ? 'btn-outline-danger' : 'btn-outline-success');
-        $togglehtml = html_writer::link($toggleurl, $togglelabel, ['class' => $toggleclass]);
+        $togglehtml = html_writer::link(
+            $toggleurl,
+            get_string($attended !== null ? 'removecheckin' : 'checkin', 'confcheckin'),
+            ['class' => 'btn btn-sm ' . ($attended !== null ? 'btn-outline-danger' : 'btn-outline-success')]
+        );
     }
 
     if ($canreissue && isset($passholders[$user->id])) {
@@ -213,9 +351,26 @@ foreach ($enrolledusers as $user) {
         ]);
     }
 
-    $table->add_user($user, $tickets, $togglehtml);
+    if ($canreissue) {
+        foreach ($tickets as $ticket) {
+            $ticket->revokehtml = html_writer::link(
+                new moodle_url($pageurl, ['revoke' => $ticket->id]),
+                get_string('revoke', 'confcheckin')
+                    . html_writer::span(': ' . format_string($ticket->tickettypename), 'visually-hidden'),
+                ['class' => 'small']
+            );
+        }
+    }
+
+    $table->add_user($user, $tickets, $togglehtml, $attended, isset($notactive[$user->id]));
 }
 
 $table->print_table();
+echo $OUTPUT->download_dataformat_selector(
+    get_string('ticketreport:download', 'confcheckin'),
+    $baseurl->out_omit_querystring(),
+    'download',
+    ['id' => $cm->id] + $filters
+);
 
 echo $OUTPUT->footer();

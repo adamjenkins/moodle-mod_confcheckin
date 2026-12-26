@@ -17,7 +17,7 @@
 namespace mod_confcheckin\table;
 
 /**
- * The promo code table (promocodes.php): sortable by code, ticket type, uses and expiry;
+ * The promo code table (promocodes.php): sortable by code, ticket type, sponsor, uses and expiry;
  * the edit/delete icons are not. Default order: by code.
  *
  * @package    mod_confcheckin
@@ -34,6 +34,7 @@ class promocodes_table extends array_table {
         parent::__construct(self::TABLES['promocodes'], $baseurl, [
             'code'        => get_string('promocode', 'confcheckin'),
             'tickettype'  => get_string('grantsticketype', 'confcheckin'),
+            'sponsor'     => get_string('promosponsor', 'confcheckin'),
             'uses'        => get_string('uses', 'confcheckin'),
             'timeexpires' => get_string('timeexpires', 'confcheckin'),
             'actions'     => '',
@@ -46,16 +47,24 @@ class promocodes_table extends array_table {
      * @param \stdClass $promocode The promo code record
      * @param string $tickettypename The formatted name of the type it grants
      * @param string $actionshtml The edit and delete icons
+     * @param \moodle_url|null $reporturl The promo code report, for a viewer who may see it
      * @return void
      */
-    public function add_promocode(\stdClass $promocode, string $tickettypename, string $actionshtml): void {
-        $uses = $promocode->maxuses === null
-            ? ((int) $promocode->timesused . ' / ' . get_string('unlimited', 'confcheckin'))
-            : ((int) $promocode->timesused . ' / ' . (int) $promocode->maxuses);
+    public function add_promocode(
+        \stdClass $promocode,
+        string $tickettypename,
+        string $actionshtml,
+        ?\moodle_url $reporturl = null
+    ): void {
+        $uses = self::limit((int) $promocode->timesused, $promocode->maxuses);
+        if ($reporturl && $promocode->timesused) {
+            $uses = \html_writer::link(new \moodle_url($reporturl, ['code' => $promocode->id]), $uses);
+        }
         $this->add_sortable_row(
             [
                 'code'        => s($promocode->code),
                 'tickettype'  => $tickettypename,
+                'sponsor'     => s((string) $promocode->sponsor),
                 'uses'        => $uses,
                 'timeexpires' => $promocode->timeexpires ? userdate($promocode->timeexpires) : get_string('never'),
                 'actions'     => $actionshtml,

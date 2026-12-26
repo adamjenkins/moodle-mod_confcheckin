@@ -98,6 +98,31 @@ class checkpoint_service {
     }
 
     /**
+     * The ids of the ticket types that admit at a checkpoint.
+     *
+     * "Any ticket" at a checkpoint that counts for attendance means any conference ticket (owner,
+     * 2026-12-26: a dinner ticket must not check anyone in to the conference). In an activity where
+     * no type is marked as one, it means every ticket.
+     *
+     * @param \stdClass $checkpoint The checkpoint
+     * @return int[]
+     */
+    public static function admitting_type_ids(\stdClass $checkpoint): array {
+        global $DB;
+        if (empty($checkpoint->alltypes)) {
+            return self::get_type_ids((int) $checkpoint->id);
+        }
+        $confcheckinid = (int) $checkpoint->confcheckin;
+        $typeids = empty($checkpoint->countsforattendance) ? [] : conference_ticket::type_ids($confcheckinid);
+        return $typeids ?: array_map('intval', $DB->get_fieldset_select(
+            'confcheckin_tickettype',
+            'id',
+            'confcheckin = ?',
+            [$confcheckinid]
+        ));
+    }
+
+    /**
      * Whether a ticket of this type admits at the checkpoint.
      *
      * @param \stdClass $checkpoint The checkpoint
@@ -105,7 +130,7 @@ class checkpoint_service {
      * @return bool
      */
     public static function admits(\stdClass $checkpoint, int $tickettypeid): bool {
-        return !empty($checkpoint->alltypes) || in_array($tickettypeid, self::get_type_ids((int) $checkpoint->id), true);
+        return in_array($tickettypeid, self::admitting_type_ids($checkpoint), true);
     }
 
     /**

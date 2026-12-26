@@ -129,8 +129,10 @@ class ticket_service {
                 throw new \moodle_exception('error:tickettypenotfree', 'confcheckin');
             }
 
+            self::require_issuable($tickettype);
             self::require_eligible($confcheckinid, $tickettype, $userid);
             self::require_within_maxperuser($tickettype, $userid);
+            self::require_no_conference_ticket($tickettype, $userid);
 
             self::reserve_capacity_locked($tickettype);
 
@@ -200,12 +202,15 @@ class ticket_service {
             // trust a stored id transitively without re-verifying at the point of use.
             $tickettype = self::lock_tickettype($confcheckinid, (int) $promocode->tickettypeid);
 
+            self::require_issuable($tickettype);
+
             // Unlike require_eligible() (deliberately skipped here -- see that
             // method's own docblock: a promo code is its own authorisation), the
             // maxperuser cap IS still enforced for a promo redemption: a code is
             // meant to unlock eligibility, not to bypass a hard per-user ticket
             // limit on the type it grants.
             self::require_within_maxperuser($tickettype, $userid);
+            self::require_no_conference_ticket($tickettype, $userid);
 
             self::reserve_capacity_locked($tickettype);
 
@@ -313,22 +318,68 @@ class ticket_service {
      * @return void
      * @throws \moodle_exception if the type is hidden or in another instance, the user is
      *         not eligible, the availability window is closed, the user already holds
-     *         maxperuser tickets of this type, or the type is sold out
+     *         maxperuser tickets of this type or another conference ticket, or the type is sold out
      */
     public static function require_can_start_purchase(int $confcheckinid, \stdClass $tickettype, int $userid): void {
         if ((int) $tickettype->confcheckin !== $confcheckinid || empty($tickettype->visible)) {
             throw new \moodle_exception('error:invalidtickettype', 'confcheckin');
         }
 
+        // The gateway asks again when the buyer has approved the payment (PayPal, just before it takes
+        // the money). A purchase that could start is not stopped then by the organiser's switch or by
+        // a conference ticket the buyer got meanwhile.
+        $underway = self::checkout_cache()->get(self::checkout_key($tickettype, $userid));
+        if (!$underway) {
+            self::require_issuable($tickettype);
+        }
         self::require_eligible($confcheckinid, $tickettype, $userid);
 
         if (self::has_reached_maxperuser_for_display($tickettype, $userid)) {
             throw new \moodle_exception('error:maxperuserexceeded', 'confcheckin');
         }
 
+        $held = $underway ? null : conference_ticket::blocking($tickettype, $userid);
+        if ($held) {
+            throw new \moodle_exception('error:hasconferenceticket', 'confcheckin', '', format_string($held->typename));
+        }
+
         if (!self::has_capacity_for_display($tickettype)) {
             throw new \moodle_exception('error:tickettypesoldout', 'confcheckin');
         }
+        if (!$underway) {
+            self::checkout_cache()->set(self::checkout_key($tickettype, $userid), 1);
+        }
+    }
+
+    /**
+     * Forgets that a user was paying for a ticket type: the ticket is delivered.
+     *
+     * @param \stdClass $tickettype The confcheckin_tickettype record
+     * @param int $userid The buyer
+     * @return void
+     */
+    public static function end_checkout(\stdClass $tickettype, int $userid): void {
+        self::checkout_cache()->delete(self::checkout_key($tickettype, $userid));
+    }
+
+    /**
+     * Who is paying for what now (db/caches.php: kept for an hour).
+     *
+     * @return \cache
+     */
+    private static function checkout_cache(): \cache {
+        return \cache::make('mod_confcheckin', 'checkouts');
+    }
+
+    /**
+     * Cache key for one user buying one ticket type (simplekeys: a-z, 0-9 and _ only).
+     *
+     * @param \stdClass $tickettype The confcheckin_tickettype record
+     * @param int $userid The buyer
+     * @return string
+     */
+    private static function checkout_key(\stdClass $tickettype, int $userid): string {
+        return 'u' . $userid . '_t' . $tickettype->id;
     }
 
     /**
@@ -376,6 +427,10 @@ class ticket_service {
 
             self::require_eligible($confcheckinid, $tickettype, $userid);
             self::require_within_maxperuser($tickettype, $userid);
+            // Not require_issuable() or require_no_conference_ticket(): require_can_start_purchase()
+            // refused before the payment. Whoever was paying when issuing stopped, or got another
+            // conference ticket meanwhile, has paid for this one, so they get it. The report shows
+            // the organiser who holds two.
 
             self::reserve_capacity_locked($tickettype);
 
@@ -400,8 +455,8 @@ class ticket_service {
     /**
      * Issues a "granted" ticket (origin = 'grant') for a ticket type linked to a
      * course group or enrolment method (Phase 4.5 follow-up), called from
-     * classes/observer.php on group join/enrolment, and from sync_group_grants()/
-     * sync_enrol_grants() when an organiser links (or re-syncs) a ticket type.
+     * classes/observer.php on group join/enrolment, and from autogrant::sync()
+     * when an organiser links (or re-syncs) a ticket type.
      *
      * Idempotent: if this exact user already holds a ticket of this exact type
      * (regardless of origin -- e.g. they already purchased one before joining the
@@ -420,10 +475,12 @@ class ticket_service {
      * @param int $confcheckinid The confcheckin instance id
      * @param int $tickettypeid The confcheckin_tickettype id (must belong to $confcheckinid)
      * @param int $userid The user id to grant a ticket to
-     * @return \stdClass The (possibly pre-existing) confcheckin_ticket record
-     * @throws \moodle_exception if the ticket type does not belong to this instance
+     * @return \stdClass|null The (possibly pre-existing) confcheckin_ticket record; null when the
+     *         person holds another conference ticket (conference_ticket::skipped_grants()), or while
+     *         the organiser has stopped issuing the type
+     * @throws \moodle_exception if the ticket type does not belong to this instance, or is sold out
      */
-    public static function issue_granted_ticket(int $confcheckinid, int $tickettypeid, int $userid): \stdClass {
+    public static function issue_granted_ticket(int $confcheckinid, int $tickettypeid, int $userid): ?\stdClass {
         global $DB;
 
         // Capped fetch, not get_record(): with maxperuser > 1 (or unlimited) a user
@@ -463,30 +520,44 @@ class ticket_service {
                 return reset($racedtickets);
             }
 
-            self::reserve_capacity_locked($tickettype);
+            if (empty($tickettype->issuable) || self::lock_and_find_conference_ticket($tickettype, $userid)) {
+                // Not issued now: turning issuing on again runs autogrant::sync().
+                $transaction->allow_commit();
+                return null;
+            }
 
-            $ticket = self::insert_ticket(
-                $confcheckinid,
-                $tickettype->id,
-                $userid,
-                'grant',
-                null,
-                $tickettype->addtogroupid !== null ? (int) $tickettype->addtogroupid : null
-            );
+            $ticket = null;
+            if (self::has_capacity_for_display($tickettype)) {
+                self::reserve_capacity_locked($tickettype);
+                $ticket = self::insert_ticket(
+                    $confcheckinid,
+                    $tickettype->id,
+                    $userid,
+                    'grant',
+                    null,
+                    $tickettype->addtogroupid !== null ? (int) $tickettype->addtogroupid : null
+                );
+            }
 
             $transaction->allow_commit();
-
-            return $ticket;
         } catch (\Throwable $e) {
             $transaction->rollback($e);
         }
+
+        if (!$ticket) {
+            // Thrown with the transaction closed, not rolled back: the grant can come from inside another
+            // ticket's issue (its type adds the holder to a group), which a rollback here would undo too.
+            throw new \moodle_exception('error:tickettypesoldout', 'confcheckin');
+        }
+        return $ticket;
     }
 
     /**
      * Issues a ticket at a checkpoint (origin door, with the door staff's note), or a sponsor's
      * guest ticket (origin sponsor). Capacity is reserved as for any other ticket; the price,
-     * eligibility and the per-person limit are not applied: someone with the right to do this
-     * decided it. The caller has bound the ticket type to the instance and checked the right.
+     * eligibility and the type's per-person limit are not applied: someone with the right to do this
+     * decided it. One conference ticket per person does apply, and so does the organiser's switch to
+     * stop issuing the type. The caller has bound the ticket type to the instance and checked the right.
      *
      * @param int $confcheckinid The confcheckin instance id
      * @param int $tickettypeid The ticket type, of this instance
@@ -494,7 +565,9 @@ class ticket_service {
      * @param string $origin door or sponsor
      * @param array $extra More ticket fields: note, sponsorid, grantedby
      * @return \stdClass The new ticket
-     * @throws \moodle_exception error:tickettypesoldout when the type is full
+     * @throws \moodle_exception error:tickettypesoldout when the type is full,
+     *     error:hasconferenceticket when the person holds a conference ticket and this is another,
+     *     error:notissuable while the organiser has stopped issuing it
      */
     public static function issue_special_ticket(
         int $confcheckinid,
@@ -511,6 +584,8 @@ class ticket_service {
         $transaction = $DB->start_delegated_transaction();
         try {
             $tickettype = self::lock_tickettype($confcheckinid, $tickettypeid);
+            self::require_issuable($tickettype);
+            self::require_no_conference_ticket($tickettype, $userid);
             self::reserve_capacity_locked($tickettype);
             $ticket = self::insert_ticket(
                 $confcheckinid,
@@ -555,22 +630,30 @@ class ticket_service {
 
         $transaction = $DB->start_delegated_transaction();
         try {
+            // Locked the same way as every issuance path in this class: two concurrent
+            // revokes of tickets of the SAME ticket type must not both read the same
+            // soldcount. Of the same ticket, only the first one counts. A ticket outlives
+            // its type, and then has no count to correct.
+            $typekey = ['id' => $ticket->tickettypeid, 'confcheckin' => $ticket->confcheckin];
+            $tickettype = $DB->record_exists('confcheckin_tickettype', $typekey)
+                ? self::lock_tickettype((int) $ticket->confcheckin, (int) $ticket->tickettypeid) : null;
+            if (!$DB->record_exists('confcheckin_ticket', ['id' => $ticketid])) {
+                $transaction->allow_commit();
+                return;
+            }
+
             $DB->delete_records('confcheckin_checkin', ['ticketid' => $ticketid]);
             // The admissions this ticket gave go with it, as its check-in always did.
             $DB->delete_records('confcheckin_scan', ['ticketid' => $ticketid, 'confcheckin' => $ticket->confcheckin]);
             $DB->delete_records('confcheckin_ticket', ['id' => $ticketid]);
-
-            // Locked the same way as every issuance path in this class: two concurrent
-            // revokes of different tickets of the SAME ticket type must not both read
-            // the same stale soldcount and each compute one decrement, which would
-            // under-decrement and permanently understate real available capacity.
-            $tickettype = self::lock_tickettype((int) $ticket->confcheckin, (int) $ticket->tickettypeid);
-            $DB->set_field(
-                'confcheckin_tickettype',
-                'soldcount',
-                max(0, (int) $tickettype->soldcount - 1),
-                ['id' => $tickettype->id]
-            );
+            if ($tickettype) {
+                $DB->set_field(
+                    'confcheckin_tickettype',
+                    'soldcount',
+                    max(0, (int) $tickettype->soldcount - 1),
+                    ['id' => $tickettype->id]
+                );
+            }
 
             $transaction->allow_commit();
         } catch (\Throwable $e) {
@@ -611,68 +694,10 @@ class ticket_service {
     }
 
     /**
-     * Issues a granted ticket to every CURRENT member of a ticket type's linked
-     * group, for a ticket type that was just linked (or re-synced) to that group --
-     * without this, only users who join the group AFTER the link is configured
-     * would ever get a ticket via classes/observer.php's real-time handler.
-     *
-     * @param int $confcheckinid The confcheckin instance id
-     * @param int $tickettypeid The confcheckin_tickettype id (must belong to $confcheckinid)
-     * @param int $groupid The course group id
-     * @return int How many tickets were newly issued (excludes users who already held one)
-     */
-    public static function sync_group_grants(int $confcheckinid, int $tickettypeid, int $groupid): int {
-        global $DB;
-
-        $issued = 0;
-        foreach (groups_get_members($groupid, 'u.id') as $member) {
-            $before = $DB->record_exists('confcheckin_ticket', ['tickettypeid' => $tickettypeid, 'userid' => $member->id]);
-            self::issue_granted_ticket($confcheckinid, $tickettypeid, (int) $member->id);
-            if (!$before) {
-                $issued++;
-            }
-        }
-
-        return $issued;
-    }
-
-    /**
-     * Issues a granted ticket to every user CURRENTLY enrolled via a ticket type's
-     * linked enrolment method instance -- the enrolment-method equivalent of
-     * sync_group_grants(), for the same reason.
-     *
-     * @param int $confcheckinid The confcheckin instance id
-     * @param int $tickettypeid The confcheckin_tickettype id (must belong to $confcheckinid)
-     * @param int $enrolid The {enrol}.id enrolment method instance id
-     * @return int How many tickets were newly issued (excludes users who already held one)
-     */
-    public static function sync_enrol_grants(int $confcheckinid, int $tickettypeid, int $enrolid): int {
-        global $DB;
-
-        $userids = $DB->get_fieldset_select(
-            'user_enrolments',
-            'userid',
-            'enrolid = :enrolid',
-            ['enrolid' => $enrolid]
-        );
-
-        $issued = 0;
-        foreach (array_unique($userids) as $userid) {
-            $before = $DB->record_exists('confcheckin_ticket', ['tickettypeid' => $tickettypeid, 'userid' => $userid]);
-            self::issue_granted_ticket($confcheckinid, $tickettypeid, (int) $userid);
-            if (!$before) {
-                $issued++;
-            }
-        }
-
-        return $issued;
-    }
-
-    /**
      * Finds every "orphaned" granted ticket in a confcheckin instance: a ticket
-     * with origin = 'grant' whose ticket type is still linked to a group the
-     * holder is no longer a member of, or an enrolment method instance the holder
-     * is no longer enrolled via. Powers orphanedtickets.php's report -- see
+     * with origin = 'grant' whose ticket type is still linked to groups the holder is
+     * no longer in any of, or enrolment method instances none of which enrols the
+     * holder any more. Powers orphanedtickets.php's report -- see
      * revoke_ticket()'s docblock for why this is a manual report rather than an
      * automatic revocation.
      *
@@ -695,6 +720,8 @@ class ticket_service {
         $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckinid]);
 
         $orphaned = [];
+        $sources = [];
+        $entitled = [];
         foreach ($tickets as $ticket) {
             $tickettype = $tickettypes[$ticket->tickettypeid] ?? null;
             if (!$tickettype) {
@@ -704,17 +731,13 @@ class ticket_service {
                 continue;
             }
 
+            $typeid = (int) $tickettype->id;
+            $sources[$typeid] ??= autogrant::sources($typeid);
+            $entitled[$typeid] ??= array_flip(autogrant::user_ids($typeid));
             $reason = null;
-            if (!empty($tickettype->groupid) && !groups_is_member((int) $tickettype->groupid, (int) $ticket->userid)) {
-                $reason = 'group';
-            } else if (!empty($tickettype->enrolid)) {
-                $stillenrolled = $DB->record_exists('user_enrolments', [
-                    'enrolid' => $tickettype->enrolid,
-                    'userid'  => $ticket->userid,
-                ]);
-                if (!$stillenrolled) {
-                    $reason = 'enrol';
-                }
+            if (array_filter($sources[$typeid]) && !isset($entitled[$typeid][(int) $ticket->userid])) {
+                // In none of the chosen groups, or enrolled by none of the chosen methods.
+                $reason = $sources[$typeid]['groupid'] ? 'group' : 'enrol';
             }
 
             if (
@@ -787,14 +810,25 @@ class ticket_service {
             $tickets = self::get_badge_tickets((int) $confcheckin->id);
         } else if ($type === 'receipt') {
             // No receipt for free/promo tickets -- Phase 4.3 decision, see badge.php.
-            $tickets = array_filter($tickets, static fn (\stdClass $ticket): bool => $ticket->origin === 'purchase');
+            $gives = array_flip(documents::type_ids((int) $confcheckin->id, 'receipt'));
+            $tickets = array_filter(
+                $tickets,
+                static fn (\stdClass $ticket): bool => $ticket->origin === 'purchase' && isset($gives[(int) $ticket->tickettypeid])
+            );
+        } else if ($type === 'ticket') {
+            $gives = array_flip(documents::type_ids((int) $confcheckin->id, 'ticket'));
+            $tickets = array_filter($tickets, static fn (\stdClass $ticket): bool => isset($gives[(int) $ticket->tickettypeid]));
         } else if ($type === 'certificate') {
             // One certificate per person who attended in person (checkpoints, 2026-12-15), on
-            // their first ticket; one query for the whole set (FABLE.md review, 2026-07-09).
+            // their first ticket that gives one; one query for the whole set (FABLE.md review, 2026-07-09).
             $attended = scan_service::attendance_times((int) $confcheckin->id);
+            $gives = array_flip(documents::type_ids((int) $confcheckin->id, 'certificate'));
             $first = [];
             foreach ($tickets as $ticket) {
                 $userid = (int) $ticket->userid;
+                if (!isset($gives[(int) $ticket->tickettypeid])) {
+                    continue;
+                }
                 if (isset($attended[$userid]) && (!isset($first[$userid]) || (int) $ticket->id < $first[$userid])) {
                     $first[$userid] = (int) $ticket->id;
                 }
@@ -877,7 +911,7 @@ class ticket_service {
 
     /**
      * Shared query for get_badge_ticket()/get_badge_tickets(): the first ticket per
-     * user in ticket type order.
+     * user in ticket type order, of the types that give a badge.
      *
      * @param int $confcheckinid The confcheckin instance id
      * @param int|null $userid One holder, or null for all
@@ -895,7 +929,7 @@ class ticket_service {
 
         $sql = "SELECT t.*
                   FROM {confcheckin_ticket} t
-                  JOIN {confcheckin_tickettype} tt ON tt.id = t.tickettypeid
+                  JOIN {confcheckin_tickettype} tt ON tt.id = t.tickettypeid AND tt.givesbadge = 1
                  WHERE t.confcheckin = :confcheckin{$userwhere}
               ORDER BY t.userid ASC, tt.sortorder ASC, tt.id ASC, t.id ASC";
 
@@ -1039,7 +1073,7 @@ class ticket_service {
      * issue_granted_ticket() -- a promo code redemption is its own independent
      * authorisation that bypasses eligibility entirely (same precedent purchase.php's
      * docblock already documents for presenteronly), and a granted ticket's whole
-     * premise IS the (different) groupid/enrolid auto-grant condition, not this gate.
+     * premise IS the (different) auto-grant condition (autogrant), not this gate.
      *
      * @param int $confcheckinid The confcheckin instance id
      * @param \stdClass $tickettype A confcheckin_tickettype record (already locked by the caller)
@@ -1128,6 +1162,56 @@ class ticket_service {
         }
 
         $DB->set_field('confcheckin_tickettype', 'soldcount', (int) $tickettype->soldcount + 1, ['id' => $tickettype->id]);
+    }
+
+    /**
+     * Finds the conference ticket that stops this person getting one of this type, after locking
+     * the activity's row: two requests for two different types lock two different type rows, so
+     * without it both could pass. Call it inside the transaction, after lock_tickettype().
+     *
+     * @param \stdClass $tickettype The locked confcheckin_tickettype record
+     * @param int $userid The person
+     * @return \stdClass|null The ticket they hold
+     */
+    private static function lock_and_find_conference_ticket(\stdClass $tickettype, int $userid): ?\stdClass {
+        global $DB;
+
+        if (empty($tickettype->isconference)) {
+            return null;
+        }
+        if (in_array($DB->get_dbfamily(), self::LOCKING_DBFAMILIES, true)) {
+            $DB->get_record_sql('SELECT id FROM {confcheckin} WHERE id = ? FOR UPDATE', [$tickettype->confcheckin]);
+        }
+        return conference_ticket::blocking($tickettype, $userid);
+    }
+
+    /**
+     * Refuses a type the organiser has stopped issuing by its "Can be issued" switch (owner,
+     * 2026-12-26), whatever its dates.
+     *
+     * @param \stdClass $tickettype The confcheckin_tickettype record
+     * @return void
+     * @throws \moodle_exception error:notissuable
+     */
+    private static function require_issuable(\stdClass $tickettype): void {
+        if (empty($tickettype->issuable)) {
+            throw new \moodle_exception('error:notissuable', 'confcheckin');
+        }
+    }
+
+    /**
+     * Refuses a second conference ticket.
+     *
+     * @param \stdClass $tickettype The locked confcheckin_tickettype record
+     * @param int $userid The person
+     * @return void
+     * @throws \moodle_exception error:hasconferenceticket
+     */
+    private static function require_no_conference_ticket(\stdClass $tickettype, int $userid): void {
+        $held = self::lock_and_find_conference_ticket($tickettype, $userid);
+        if ($held) {
+            throw new \moodle_exception('error:hasconferenceticket', 'confcheckin', '', format_string($held->typename));
+        }
     }
 
     /**

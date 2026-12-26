@@ -180,8 +180,8 @@ class instance_helper {
      * their own badge, ticket and receipt; a certificate also needs
      * mod/confcheckin:viewowncertificate. Anyone else needs
      * mod/confcheckin:downloadbadges and, in separate groups, a holder they can reach
-     * (can_access_holder()). A certificate needs a recorded check-in, and a receipt a
-     * purchased ticket, whoever asks.
+     * (can_access_holder()). A certificate needs a recorded check-in, a receipt a purchased
+     * ticket, and every document a ticket type that gives it, whoever asks.
      *
      * @param \cm_info|\stdClass $cm The activity's course module
      * @param \context_module $context The activity's context
@@ -219,6 +219,14 @@ class instance_helper {
 
         if ($type === 'receipt' && $ticket->origin !== 'purchase') {
             throw new \moodle_exception('error:noreceiptforfree', 'confcheckin');
+        }
+
+        // The badge is the person's, from whichever of their tickets gives one.
+        $gives = $type === 'badge'
+            ? ticket_service::get_badge_ticket((int) $ticket->confcheckin, (int) $ticket->userid) !== null
+            : in_array((int) $ticket->tickettypeid, documents::type_ids((int) $ticket->confcheckin, $type), true);
+        if (!$gives) {
+            throw new \moodle_exception('error:documentnotgiven', 'confcheckin');
         }
     }
 

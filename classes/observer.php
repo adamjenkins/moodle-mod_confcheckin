@@ -16,6 +16,7 @@
 
 namespace mod_confcheckin;
 
+use mod_confcheckin\local\autogrant;
 use mod_confcheckin\local\ticket_service;
 
 /**
@@ -35,9 +36,8 @@ use mod_confcheckin\local\ticket_service;
  *
  * Only NEWLY joining/enrolling users are granted a ticket this way -- an
  * organiser who links an EXISTING group/enrolment method to a ticket type after
- * the fact must separately trigger \mod_confcheckin\local\ticket_service::
- * sync_group_grants()/sync_enrol_grants() (done automatically by tickettypes.php
- * when saving such a link) to retroactively grant to current members.
+ * the fact must separately trigger \mod_confcheckin\local\autogrant::sync() (done
+ * automatically by tickettypes.php when saving such a link) to retroactively grant to current members.
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -52,12 +52,10 @@ class observer {
      * @return void
      */
     public static function group_member_added(\core\event\group_member_added $event): void {
-        global $DB;
-
         $groupid = (int) $event->objectid;
         $userid = (int) $event->relateduserid;
 
-        $tickettypes = $DB->get_records('confcheckin_tickettype', ['groupid' => $groupid]);
+        $tickettypes = autogrant::types_from('groupid', (int) $groupid);
         foreach ($tickettypes as $tickettype) {
             try {
                 ticket_service::issue_granted_ticket((int) $tickettype->confcheckin, (int) $tickettype->id, $userid);
@@ -87,13 +85,13 @@ class observer {
         // instance id -- and 'other'/enrol only gives the enrol METHOD NAME (e.g.
         // 'manual'), not which of possibly several instances of that method was
         // used. The user_enrolments row itself is the only place that links to the
-        // exact {enrol}.id this plugin's own tickettype.enrolid matches against.
+        // exact {enrol}.id confcheckin_autogrant.enrolid matches against.
         $enrolid = $DB->get_field('user_enrolments', 'enrolid', ['id' => $event->objectid]);
         if (!$enrolid) {
             return;
         }
 
-        $tickettypes = $DB->get_records('confcheckin_tickettype', ['enrolid' => $enrolid]);
+        $tickettypes = autogrant::types_from('enrolid', (int) $enrolid);
         foreach ($tickettypes as $tickettype) {
             try {
                 ticket_service::issue_granted_ticket((int) $tickettype->confcheckin, (int) $tickettype->id, $userid);

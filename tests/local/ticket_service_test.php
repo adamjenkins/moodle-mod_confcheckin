@@ -77,7 +77,14 @@ final class ticket_service_test extends advanced_testcase {
             'timemodified'  => time(),
         ], $overrides);
 
-        return (int) $DB->insert_record('confcheckin_tickettype', (object) $record);
+        $sources = array_intersect_key($record, ['groupid' => 1, 'enrolid' => 1]);
+        $id = (int) $DB->insert_record('confcheckin_tickettype', (object) array_diff_key($record, $sources));
+        \mod_confcheckin\local\autogrant::save(
+            $id,
+            array_filter([$sources['groupid'] ?? 0]),
+            array_filter([$sources['enrolid'] ?? 0])
+        );
+        return $id;
     }
 
     /**
@@ -413,7 +420,7 @@ final class ticket_service_test extends advanced_testcase {
     /**
      * issue_granted_ticket() is idempotent: calling it twice for the same user/type
      * returns the SAME ticket (no duplicate row, soldcount only incremented once) --
-     * required since classes/observer.php and sync_group_grants()/sync_enrol_grants()
+     * required since classes/observer.php and autogrant::sync()
      * can legitimately call it more than once for the same pair (re-running a sync,
      * a user leaving and rejoining a group).
      */
@@ -512,11 +519,11 @@ final class ticket_service_test extends advanced_testcase {
     }
 
     /**
-     * sync_group_grants() issues a ticket to every CURRENT member of a group, and
+     * autogrant::sync() issues a ticket to every CURRENT member of a group, and
      * returns the count of NEWLY issued tickets (excluding anyone who already held
      * one).
      */
-    public function test_sync_group_grants_issues_to_current_members_only_once(): void {
+    public function test_sync_issues_to_group_to_current_members_only_once(): void {
         $this->resetAfterTest();
         global $DB;
 
@@ -535,23 +542,24 @@ final class ticket_service_test extends advanced_testcase {
         $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $member1->id]);
         $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $member2->id]);
 
-        $issued = ticket_service::sync_group_grants((int) $confcheckin->id, $tickettypeid, (int) $group->id);
+        autogrant::save($tickettypeid, [(int) $group->id], []);
+        $issued = autogrant::sync((int) $confcheckin->id, $tickettypeid)['issued'];
 
         $this->assertSame(2, $issued);
         $this->assertEquals(2, $DB->count_records('confcheckin_ticket', ['tickettypeid' => $tickettypeid]));
         $this->assertFalse($DB->record_exists('confcheckin_ticket', ['tickettypeid' => $tickettypeid, 'userid' => $nonmember->id]));
 
         // Re-syncing does not duplicate.
-        $reissued = ticket_service::sync_group_grants((int) $confcheckin->id, $tickettypeid, (int) $group->id);
+        $reissued = autogrant::sync((int) $confcheckin->id, $tickettypeid)['issued'];
         $this->assertSame(0, $reissued);
         $this->assertEquals(2, $DB->count_records('confcheckin_ticket', ['tickettypeid' => $tickettypeid]));
     }
 
     /**
-     * sync_enrol_grants() issues a ticket to every user CURRENTLY enrolled via a
+     * autogrant::sync() issues a ticket to every user CURRENTLY enrolled via a
      * specific enrolment method instance.
      */
-    public function test_sync_enrol_grants_issues_to_current_enrolments_only_once(): void {
+    public function test_sync_issues_to_enrolled_to_current_enrolments_only_once(): void {
         $this->resetAfterTest();
         global $DB;
 
@@ -565,7 +573,8 @@ final class ticket_service_test extends advanced_testcase {
         $this->getDataGenerator()->enrol_user($enrolled->id, $course->id, 'student', 'manual');
         $notenrolled = $this->getDataGenerator()->create_user();
 
-        $issued = ticket_service::sync_enrol_grants((int) $confcheckin->id, $tickettypeid, (int) $manualinstance->id);
+        autogrant::save($tickettypeid, [], [(int) $manualinstance->id]);
+        $issued = autogrant::sync((int) $confcheckin->id, $tickettypeid)['issued'];
 
         $this->assertSame(1, $issued);
         $this->assertTrue($DB->record_exists('confcheckin_ticket', ['tickettypeid' => $tickettypeid, 'userid' => $enrolled->id]));
@@ -598,7 +607,7 @@ final class ticket_service_test extends advanced_testcase {
         $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $stays->id]);
         $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $leaves->id]);
 
-        ticket_service::sync_group_grants((int) $confcheckin->id, $tickettypeid, (int) $group->id);
+        autogrant::sync((int) $confcheckin->id, $tickettypeid);
 
         groups_remove_member($group->id, $leaves->id);
 
@@ -625,7 +634,7 @@ final class ticket_service_test extends advanced_testcase {
 
         $user = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($user->id, $course->id, 'student', 'manual');
-        ticket_service::sync_enrol_grants((int) $confcheckin->id, $tickettypeid, (int) $manualinstance->id);
+        autogrant::sync((int) $confcheckin->id, $tickettypeid);
 
         $manualplugin = enrol_get_plugin('manual');
         $manualplugin->unenrol_user($manualinstance, $user->id);
@@ -653,7 +662,7 @@ final class ticket_service_test extends advanced_testcase {
         $member = $this->getDataGenerator()->create_user();
         $this->getDataGenerator()->enrol_user($member->id, $course->id);
         $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $member->id]);
-        ticket_service::sync_group_grants((int) $confcheckin->id, $tickettypeid, (int) $group->id);
+        autogrant::sync((int) $confcheckin->id, $tickettypeid);
 
         $this->assertSame([], ticket_service::find_orphaned_tickets((int) $confcheckin->id));
     }
@@ -1194,7 +1203,7 @@ final class ticket_service_test extends advanced_testcase {
             ->create_separate_groups_fixture('mod/confcheckin:managetickettypes');
         // Both tickets were granted through a group neither holder is in any more.
         $speakers = $this->getDataGenerator()->create_group(['courseid' => $cm->course]);
-        $DB->set_field('confcheckin_tickettype', 'groupid', $speakers->id, ['id' => $ticketa->tickettypeid]);
+        autogrant::save((int) $ticketa->tickettypeid, [(int) $speakers->id], []);
         $DB->set_field('confcheckin_ticket', 'origin', 'grant', ['confcheckin' => $cm->instance]);
 
         $mine = ticket_service::find_orphaned_tickets((int) $cm->instance, $cm, (int) $teacher->id);

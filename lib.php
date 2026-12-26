@@ -167,6 +167,11 @@ function confcheckin_delete_instance($id) {
     }
     $DB->delete_records('confcheckin_sponsor', ['confcheckin' => $id]);
     $DB->delete_records('confcheckin_promocode', ['confcheckin' => $id]);
+    $DB->delete_records_select(
+        'confcheckin_autogrant',
+        'tickettypeid IN (SELECT id FROM {confcheckin_tickettype} WHERE confcheckin = ?)',
+        [$id]
+    );
     $DB->delete_records('confcheckin_tickettype', ['confcheckin' => $id]);
     $DB->delete_records('confcheckin_template', ['confcheckin' => $id]);
 

@@ -60,6 +60,9 @@ class array_table extends flexible_table {
         'sponsors'             => 'mod_confcheckin-sponsors',
         'sponsorgrants'        => 'mod_confcheckin-sponsorgrants',
         'receiptamounts'       => 'mod_confcheckin-receiptamounts',
+        'ticketsummary'        => 'mod_confcheckin-ticketsummary',
+        'skippedgrants'        => 'mod_confcheckin-skippedgrants',
+        'promoreport'          => 'mod_confcheckin-promoreport',
     ];
 
     /** @var array[] The rows, each ['cells' => column => html, 'sort' => column => value]. */
@@ -213,6 +216,9 @@ class array_table extends flexible_table {
             'sponsors'             => new sponsors_table($url),
             'sponsorgrants'        => new sponsorgrants_table($url),
             'receiptamounts'       => new receiptamounts_table($url),
+            'ticketsummary'        => new ticketsummary_table($url),
+            'skippedgrants'        => new skippedgrants_table($url),
+            'promoreport'          => new promoreport_table($url, 0),
         };
     }
 
@@ -223,6 +229,22 @@ class array_table extends flexible_table {
      */
     public function get_column_headers(): array {
         return array_combine(array_keys($this->columns), $this->headers);
+    }
+
+    /**
+     * A count and the limit it counts towards, such as "23 / 50", or "23 / ∞" without a limit
+     * (owner, 2026-12-26: "unlimited is a long word"). Screen readers get the word.
+     *
+     * @param int|null $count The count, or null to show the limit alone
+     * @param int|string|null $limit The limit; null for none
+     * @return string HTML
+     */
+    public static function limit(?int $count, $limit): string {
+        $limithtml = $limit !== null
+            ? (string) (int) $limit
+            : \html_writer::span('∞', '', ['aria-hidden' => 'true'])
+                . \html_writer::span(get_string('unlimited', 'confcheckin'), 'visually-hidden');
+        return \html_writer::span(($count === null ? '' : $count . ' / ') . $limithtml, 'text-nowrap');
     }
 
     /**

@@ -51,6 +51,8 @@ $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('managepromocodes', 'confcheckin'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
+// The description belongs on the activity page; here it is in the way (owner, 2026-12-26).
+$PAGE->activityheader->set_description('');
 
 $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id], 'sortorder ASC, id ASC');
 $tickettypeoptions = [];
@@ -73,9 +75,11 @@ if ($deleteid) {
     $promocode = instance_helper::require_promocode_in_instance($confcheckin->id, $deleteid);
 
     if (!$confirm) {
+        $redeemed = $DB->count_records('confcheckin_ticket', ['confcheckin' => $confcheckin->id, 'promocodeid' => $promocode->id]);
         echo $OUTPUT->header();
         echo $OUTPUT->confirm(
-            get_string('confirmdeletepromocode', 'confcheckin', $promocode->code),
+            get_string('confirmdeletepromocode', 'confcheckin', $promocode->code)
+                . ($redeemed ? ' ' . get_string('confirmdeletepromocodeused', 'confcheckin', $redeemed) : ''),
             new moodle_url($pageurl, ['delete' => $deleteid, 'confirm' => 1, 'sesskey' => sesskey()]),
             $pageurl
         );
@@ -112,6 +116,7 @@ if ($editpromocode) {
         'promocodeid'  => $editpromocode->id,
         'code'         => $editpromocode->code,
         'tickettypeid' => $editpromocode->tickettypeid,
+        'sponsor'      => $editpromocode->sponsor,
         'maxuses'      => $editpromocode->maxuses,
         'timeexpires'  => $editpromocode->timeexpires,
     ]);
@@ -133,6 +138,7 @@ if ($promocodeform->is_cancelled()) {
         'confcheckin'  => $confcheckin->id,
         'code'         => trim($formdata->code),
         'tickettypeid' => (int) $formdata->tickettypeid,
+        'sponsor'      => trim((string) $formdata->sponsor) === '' ? null : trim((string) $formdata->sponsor),
         'maxuses'      => $maxusesraw === '' ? null : (int) $maxusesraw,
         'timeexpires'  => !empty($formdata->timeexpires) ? (int) $formdata->timeexpires : null,
     ];
@@ -164,6 +170,12 @@ if ($promocodeform->is_cancelled()) {
 $headinglevel = $PAGE->activityheader->get_heading_level();
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('managepromocodes', 'confcheckin'), $headinglevel);
+$reporturl = has_capability('mod/confcheckin:viewreport', $context)
+    ? new moodle_url('/mod/confcheckin/promocodereport.php', ['id' => $cm->id])
+    : null;
+if ($reporturl) {
+    echo html_writer::tag('p', html_writer::link($reporturl, get_string('promoreport', 'confcheckin')));
+}
 
 $promocodes = $DB->get_records('confcheckin_promocode', ['confcheckin' => $confcheckin->id], 'code ASC');
 
@@ -192,7 +204,8 @@ if ($promocodes) {
         $table->add_promocode(
             $promocode,
             $tickettypeoptions[$promocode->tickettypeid] ?? get_string('error:invalidtickettype', 'confcheckin'),
-            $editlink . ' ' . $deletelink
+            $editlink . ' ' . $deletelink,
+            $reporturl
         );
     }
 

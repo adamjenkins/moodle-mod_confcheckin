@@ -64,14 +64,18 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         $tickettypes = new backup_nested_element('tickettypes');
         $tickettype = new backup_nested_element('tickettype', ['id'], [
             'name', 'price', 'currency', 'capacity', 'maxperuser', 'presenteronly', 'validfrom',
-            'validto', 'sortorder', 'visible', 'soldcount', 'groupid', 'enrolid',
+            'validto', 'sortorder', 'visible', 'soldcount',
             'eligibilitygroupid', 'eligibilityenrolid', 'addtogroupid', 'markertext', 'showavailability',
+            'isconference', 'issuable', 'givesbadge', 'givesticket', 'givesreceipt', 'givescertificate',
             'timecreated', 'timemodified',
         ]);
 
+        $autogrants = new backup_nested_element('autogrants');
+        $autogrant = new backup_nested_element('autogrant', ['id'], ['groupid', 'enrolid']);
+
         $promocodes = new backup_nested_element('promocodes');
         $promocode = new backup_nested_element('promocode', ['id'], [
-            'code', 'tickettypeid', 'maxuses', 'timesused', 'timeexpires', 'timecreated',
+            'code', 'tickettypeid', 'sponsor', 'maxuses', 'timesused', 'timeexpires', 'timecreated',
         ]);
 
         $templates = new backup_nested_element('templates');
@@ -116,6 +120,8 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         // 'confcheckin_tickettype' ids by the time those siblings are processed.
         $confcheckin->add_child($tickettypes);
         $tickettypes->add_child($tickettype);
+        $tickettype->add_child($autogrants);
+        $autogrants->add_child($autogrant);
 
         $confcheckin->add_child($promocodes);
         $promocodes->add_child($promocode);
@@ -146,6 +152,7 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
             ['confcheckin' => backup::VAR_PARENTID],
             'sortorder ASC'
         );
+        $autogrant->set_source_table('confcheckin_autogrant', ['tickettypeid' => backup::VAR_PARENTID], 'id ASC');
         $promocode->set_source_table('confcheckin_promocode', ['confcheckin' => backup::VAR_PARENTID]);
         $template->set_source_table('confcheckin_template', ['confcheckin' => backup::VAR_PARENTID]);
         $checkpoint->set_source_table('confcheckin_checkpoint', ['confcheckin' => backup::VAR_PARENTID], 'sortorder ASC');
@@ -169,7 +176,7 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         // the activity alone (not the whole course) then carries them, and restore maps or
         // recreates them (bug, 2026-12-14: an activity backup restored with every group
         // cleared). A whole-course backup carries all groups anyway.
-        $tickettype->annotate_ids('group', 'groupid');
+        $autogrant->annotate_ids('group', 'groupid');
         $tickettype->annotate_ids('group', 'eligibilitygroupid');
         $tickettype->annotate_ids('group', 'addtogroupid');
 

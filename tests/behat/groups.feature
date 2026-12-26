@@ -83,6 +83,6 @@ Feature: Conference check-in obeys separate groups
       | activity    | name           | intro | course | idnumber |
       | confcheckin | Forced tickets |       | FORCED | cc2      |
     And I am on the "cc2" "Activity" page logged in as "teacher1"
-    When I follow "Check-in report"
+    When I follow "Tickets and check-in"
     Then I should see "Ann Cole"
     And I should not see "Bob Abe"

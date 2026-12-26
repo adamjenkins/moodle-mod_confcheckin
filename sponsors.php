@@ -29,9 +29,9 @@ require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\form\sponsor_form;
+use mod_confcheckin\local\conference_ticket;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\sponsor_grant;
-use mod_confcheckin\local\ticket_service;
 use mod_confcheckin\table\sponsorgrants_table;
 use mod_confcheckin\table\sponsors_table;
 
@@ -51,6 +51,8 @@ $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('managesponsors', 'confcheckin'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
+// The description belongs on the activity page; here it is in the way (owner, 2026-12-26).
+$PAGE->activityheader->set_description('');
 
 if ($deleteid) {
     require_sesskey();
@@ -93,8 +95,9 @@ if ($undoid) {
         exit;
     }
     require_sesskey();
-    ticket_service::revoke_ticket((int) $ticket->id);
-    redirect($pageurl, get_string('sponsor:undone', 'confcheckin'), null, \core\output\notification::NOTIFY_SUCCESS);
+    $issued = conference_ticket::revoke($ticket);
+    $message = trim(get_string('sponsor:undone', 'confcheckin') . ' ' . conference_ticket::granted_message($issued));
+    redirect($pageurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
 $tickettypeoptions = array_map(
@@ -174,7 +177,7 @@ foreach ($sponsors as $sponsor) {
         'name'       => format_string($sponsor->name, true, ['context' => $context]),
         'tickettype' => $tickettypeoptions[$sponsor->tickettypeid] ?? '-',
         'given'      => $count,
-        'allowance'  => $sponsor->allowance === null ? get_string('unlimited') : (int) $sponsor->allowance,
+        'allowance'  => sponsors_table::limit(null, $sponsor->allowance),
         'staff'      => $staffnames ? implode(', ', $staffnames) : '-',
         'actions'    => $OUTPUT->action_icon(
             new moodle_url($pageurl, ['edit' => $sponsor->id]),

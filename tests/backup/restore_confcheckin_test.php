@@ -795,12 +795,29 @@ final class restore_confcheckin_test extends \restore_date_testcase {
     }
 
     /**
+     * Backups of this version and of versions before 0.4.0.
+     *
+     * @return array[]
+     */
+    public static function activity_backup_provider(): array {
+        return [
+            'this version' => [false, ['MAJ members', 'Moot hosts']],
+            'before 0.4.0' => [true, ['MAJ members']],
+        ];
+    }
+
+    /**
      * An activity-level backup (not the whole course) carries the groups its ticket types
      * name, so the group auto-grant still works after restoring only the activity into
      * another course (bug, 2026-12-14: the MoodleMoot Japan 2027 registration activity,
-     * backed up alone, restored with every groupid cleared).
+     * backed up alone, restored with every groupid cleared). A backup made before 0.4.0 has one
+     * group in the ticket type itself.
+     *
+     * @param bool $old Whether to restore such an older backup
+     * @param string[] $expected The groups the Member type is then granted from
      */
-    public function test_activity_backup_keeps_ticket_type_groups(): void {
+    #[\PHPUnit\Framework\Attributes\DataProvider('activity_backup_provider')]
+    public function test_activity_backup_keeps_ticket_type_groups(bool $old, array $expected): void {
         global $CFG, $DB, $USER;
         require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
         require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
@@ -810,20 +827,24 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $hosts = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Moot hosts']);
         $now = time();
         foreach (
-            ['Member' => ['groupid' => $members->id], 'Host' => ['eligibilitygroupid' => $hosts->id,
+            ['Member' => [], 'Host' => ['eligibilitygroupid' => $hosts->id,
                 'addtogroupid' => $members->id]] as $name => $fields
         ) {
-            $DB->insert_record('confcheckin_tickettype', (object) ([
+            $typeid = $DB->insert_record('confcheckin_tickettype', (object) ([
                 'confcheckin'  => $confcheckin->id,
                 'name'         => $name,
                 'price'        => '0.00',
                 'currency'     => 'JPY',
                 'sortorder'    => 0,
                 'visible'      => 1,
+                'issuable'     => 0,
                 'soldcount'    => 0,
                 'timecreated'  => $now,
                 'timemodified' => $now,
             ] + $fields));
+            if ($name === 'Member') {
+                \mod_confcheckin\local\autogrant::save((int) $typeid, [(int) $members->id, (int) $hosts->id], []);
+            }
         }
 
         $bc = new \backup_controller(
@@ -839,7 +860,20 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $file = $bc->get_results()['backup_destination'];
         $bc->destroy();
         $backupid = 'confcheckin_activity_groups';
-        $file->extract_to_pathname(get_file_packer('application/vnd.moodle.backup'), make_backup_temp_directory($backupid));
+        $dir = make_backup_temp_directory($backupid);
+        $file->extract_to_pathname(get_file_packer('application/vnd.moodle.backup'), $dir);
+        if ($old) {
+            $xmlfile = $dir . '/activities/confcheckin_' . $confcheckin->cmid . '/confcheckin.xml';
+            $xml = preg_replace(
+                '~<autogrants>\s*<autogrant .*?</autogrants>~s',
+                '<groupid>' . $members->id . '</groupid><enrolid>$@NULL@$</enrolid>',
+                file_get_contents($xmlfile),
+                1,
+                $count
+            );
+            $this->assertSame(1, $count);
+            file_put_contents($xmlfile, $xml);
+        }
 
         $target = $this->getDataGenerator()->create_course();
         $rc = new \restore_controller(
@@ -859,10 +893,15 @@ final class restore_confcheckin_test extends \restore_date_testcase {
             'confcheckin_tickettype',
             ['confcheckin' => $newconfcheckin->id],
             '',
-            'name, groupid, eligibilitygroupid, addtogroupid'
+            'name, id, issuable, eligibilitygroupid, addtogroupid'
         );
         $groupnames = $DB->get_records_menu('groups', ['courseid' => $target->id], '', 'id, name');
-        $this->assertSame('MAJ members', $groupnames[$types['Member']->groupid] ?? null);
+        $sources = \mod_confcheckin\local\autogrant::sources((int) $types['Member']->id);
+        $this->assertSame(
+            $expected,
+            array_map(fn(int $groupid): string => $groupnames[$groupid], $sources['groupid'])
+        );
+        $this->assertEquals(0, $types['Member']->issuable);
         $this->assertSame('Moot hosts', $groupnames[$types['Host']->eligibilitygroupid] ?? null);
         $this->assertSame('MAJ members', $groupnames[$types['Host']->addtogroupid] ?? null);
     }

@@ -79,6 +79,11 @@ class promocode_form extends \moodleform {
         );
         $mform->addRule('tickettypeid', null, 'required', null, 'client');
 
+        $mform->addElement('text', 'sponsor', get_string('promosponsor', 'confcheckin'), ['size' => 30]);
+        $mform->setType('sponsor', PARAM_TEXT);
+        $mform->addRule('sponsor', get_string('maximumchars', '', 255), 'maxlength', 255, 'client');
+        $mform->addHelpButton('sponsor', 'promosponsor', 'confcheckin');
+
         $mform->addElement('text', 'maxuses', get_string('maxuses', 'confcheckin'), ['size' => 6]);
         // Not PARAM_INT: blank means unlimited, which PARAM_INT would turn into 0; validation() parses it.
         $mform->setType('maxuses', PARAM_NOTAGS);
@@ -133,6 +138,10 @@ class promocode_form extends \moodleform {
             // Reject a submitted tickettypeid outside the instance-scoped option set the
             // UI actually offered -- see this class's docblock on tickettypeoptions.
             $errors['tickettypeid'] = get_string('error:invalidtickettype', 'confcheckin');
+        }
+
+        if (\core_text::strlen(trim((string) ($data['sponsor'] ?? ''))) > 255) {
+            $errors['sponsor'] = get_string('maximumchars', '', 255);
         }
 
         $maxuses = trim((string) ($data['maxuses'] ?? ''));

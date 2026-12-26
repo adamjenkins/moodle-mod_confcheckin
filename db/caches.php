@@ -35,4 +35,11 @@ $definitions = [
         'simplekeys' => true,
         'simpledata' => false,
     ],
+    // Who is paying for which ticket type now: ticket_service::require_can_start_purchase().
+    'checkouts' => [
+        'mode'       => cache_store::MODE_APPLICATION,
+        'simplekeys' => true,
+        'simpledata' => true,
+        'ttl'        => 3600,
+    ],
 ];

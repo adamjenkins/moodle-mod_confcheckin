@@ -56,6 +56,10 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
 
         $paths[] = new restore_path_element('confcheckin', '/activity/confcheckin');
         $paths[] = new restore_path_element('confcheckin_tickettype', '/activity/confcheckin/tickettypes/tickettype');
+        $paths[] = new restore_path_element(
+            'confcheckin_autogrant',
+            '/activity/confcheckin/tickettypes/tickettype/autogrants/autogrant'
+        );
         $paths[] = new restore_path_element('confcheckin_promocode', '/activity/confcheckin/promocodes/promocode');
         $paths[] = new restore_path_element('confcheckin_template', '/activity/confcheckin/templates/template');
         $paths[] = new restore_path_element('confcheckin_sponsor', '/activity/confcheckin/sponsors/sponsor');
@@ -103,7 +107,7 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
     }
 
     /**
-     * Restores a ticket type. groupid/enrolid/eligibilitygroupid/eligibilityenrolid are
+     * Restores a ticket type. eligibilitygroupid/eligibilityenrolid/addtogroupid are
      * left as their old (unmapped) values here -- see this class's docblock -- and
      * corrected in after_restore(). Records its own old-to-new id mapping, required by
      * process_confcheckin_promocode()/process_confcheckin_ticket() to resolve
@@ -149,6 +153,37 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $newitemid = $DB->insert_record('confcheckin_tickettype', $data);
         // Restorefiles = true: add_related_files() restores the 'marker' images by this mapping.
         $this->set_mapping('confcheckin_tickettype', $oldid, $newitemid, true);
+
+        // A backup made before 0.4.0 has one group or enrolment method, in the ticket type itself.
+        $this->insert_autogrant((int) $newitemid, $data);
+    }
+
+    /**
+     * Restores one auto-grant source of a ticket type.
+     *
+     * @param array|stdClass $data The parsed autogrant element
+     * @return void
+     */
+    protected function process_confcheckin_autogrant($data) {
+        $this->insert_autogrant((int) $this->get_new_parentid('confcheckin_tickettype'), (object) $data);
+    }
+
+    /**
+     * Stores auto-grant sources with their old ids, which after_restore() maps.
+     *
+     * @param int $tickettypeid The new ticket type
+     * @param stdClass $data Its groupid or enrolid is the source
+     * @return void
+     */
+    private function insert_autogrant(int $tickettypeid, stdClass $data): void {
+        global $DB;
+        foreach (\mod_confcheckin\local\autogrant::FIELDS as $field) {
+            if (!empty($data->$field)) {
+                $DB->insert_record('confcheckin_autogrant', (object) [
+                    'tickettypeid' => $tickettypeid, $field => (int) $data->$field,
+                ]);
+            }
+        }
     }
 
     /**
@@ -188,6 +223,8 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
             $data->maxuses = 0;
         }
         $data->timesused = max(0, (int) ($data->timesused ?? 0));
+        $sponsor = \core_text::substr(trim(clean_param((string) ($data->sponsor ?? ''), PARAM_TEXT)), 0, 255);
+        $data->sponsor = $sponsor === '' ? null : $sponsor;
 
         $newitemid = $DB->insert_record('confcheckin_promocode', $data);
         $this->set_mapping('confcheckin_promocode', $oldid, $newitemid);
@@ -481,6 +518,13 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
             $data->maxperuser = 1;
         }
 
+        // A backup from before 0.4.0 has none of these switches: the columns' defaults apply.
+        foreach (\mod_confcheckin\local\documents::SWITCHES as $field) {
+            if (isset($data->$field)) {
+                $data->$field = empty($data->$field) ? 0 : 1;
+            }
+        }
+
         if ($hide) {
             $data->visible = 0;
         }
@@ -611,11 +655,20 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
 
         $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckinid]);
         foreach ($tickettypes as $tickettype) {
-            foreach (['groupid', 'enrolid', 'eligibilitygroupid', 'eligibilityenrolid', 'addtogroupid'] as $field) {
+            foreach ($DB->get_records('confcheckin_autogrant', ['tickettypeid' => $tickettype->id]) as $source) {
+                $field = $source->groupid ? 'groupid' : 'enrolid';
+                $newid = $this->get_mappingid($source->groupid ? 'group' : 'enrol', $source->$field);
+                if ($newid) {
+                    $DB->set_field('confcheckin_autogrant', $field, $newid, ['id' => $source->id]);
+                } else {
+                    $DB->delete_records('confcheckin_autogrant', ['id' => $source->id]);
+                }
+            }
+            foreach (['eligibilitygroupid', 'eligibilityenrolid', 'addtogroupid'] as $field) {
                 if (empty($tickettype->$field)) {
                     continue;
                 }
-                $mappingname = in_array($field, ['groupid', 'eligibilitygroupid', 'addtogroupid'], true) ? 'group' : 'enrol';
+                $mappingname = in_array($field, ['eligibilitygroupid', 'addtogroupid'], true) ? 'group' : 'enrol';
                 $newid = $this->get_mappingid($mappingname, $tickettype->$field);
                 $DB->set_field('confcheckin_tickettype', $field, $newid ?: null, ['id' => $tickettype->id]);
             }

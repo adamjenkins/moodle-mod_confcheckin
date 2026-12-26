@@ -28,8 +28,9 @@ description: |
     in Safari and Firefox) shows a large green, amber or red result with a
     sound that can be muted; it needs HTTPS. Staff with the right to do so can
     let in someone without a ticket or issue a door ticket.
-  - **Reports:** a sortable check-in report lists every enrolled participant,
-    with manual check-in and remove. A checkpoint report shows who came in, who
+  - **Reports:** the tickets and check-in report counts the tickets of each type
+    and how people got them, and lists every enrolled participant, with filters,
+    download, and manual check-in and remove. A checkpoint report shows who came in, who
     has not come yet and who was turned away. In separate groups, staff see
     only the people of their own groups.
   - **Sponsors:** a sponsor's staff scan a guest's badge to give them a guest
@@ -54,7 +55,7 @@ screenshots:
   - path: .camp/screenshots/04-scan-checkin.png
     caption: 'The camera scanner reading a badge''s QR code and recording the check-in.'
   - path: .camp/screenshots/05-checkin-report.png
-    caption: 'The check-in report: every participant''s ticket and check-in status, with manual check-in and remove buttons.'
+    caption: 'The tickets and check-in report: every participant''s ticket and check-in status, with manual check-in and remove buttons.'
   - path: .camp/screenshots/06-ticket-types.png
     caption: 'Ticket types: price, capacity used, limit per user, presenter-only and a visibility switch (Volunteer is hidden).'
   - path: .camp/screenshots/07-templates.png
