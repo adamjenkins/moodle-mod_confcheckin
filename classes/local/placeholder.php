@@ -88,6 +88,21 @@ class placeholder {
     /** @var string Attribute render() puts on the top-level elements of a holder's content (print layers). */
     public const LAYER_ATTRIBUTE = 'data-confcheckin-layer';
 
+    /** @var string Attribute render() adds to the marks of ONE_LINE_PLACEHOLDERS. */
+    public const ONE_LINE_ATTRIBUTE = 'data-confcheckin-oneline';
+
+    /**
+     * @var string[] Names, which a badge prints smaller rather than on two lines (owner, 2026-12-26:
+     * "if the name is too long ... it shrinks the font so that it'll fit on the line").
+     */
+    public const ONE_LINE_PLACEHOLDERS = ['lastname', 'firstname', 'fullname'];
+
+    /**
+     * @var string Class that asks for the same on any element of a template of any type. A class,
+     * because the cleaning of saved and imported templates keeps it.
+     */
+    public const ONE_LINE_CLASS = 'confcheckin-oneline';
+
     /** @var string LAYER_ATTRIBUTE's value on a holder's content. */
     public const LAYER_HOLDER = 'holder';
 
@@ -755,7 +770,12 @@ class placeholder {
                     return $value;
                 }
 
-                return $wrap($value);
+                $marked = $wrap($value);
+                if (in_array($name, self::ONE_LINE_PLACEHOLDERS, true)) {
+                    $mark = self::LAYER_ATTRIBUTE . '="' . self::LAYER_HOLDER . '"';
+                    $marked = str_replace($mark, $mark . ' ' . self::ONE_LINE_ATTRIBUTE . '="1"', $marked);
+                }
+                return $marked;
             },
             $content,
             -1,

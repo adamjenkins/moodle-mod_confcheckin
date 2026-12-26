@@ -251,7 +251,8 @@ class mod_confcheckin_generator extends testing_module_generator {
      * Saves a template with a picture inside it
      * (Behat: "the following "mod_confcheckin > picture templates" exist").
      *
-     * @param array|\stdClass $record confcheckin (instance id) and templatetype
+     * @param array|\stdClass $record confcheckin (instance id) and templatetype; optional content (HTML) in
+     *     place of the picture
      * @return \stdClass The template record
      */
     public function create_picture_template($record): \stdClass {
@@ -261,7 +262,8 @@ class mod_confcheckin_generator extends testing_module_generator {
         $template = (object) [
             'confcheckin'   => (int) $record['confcheckin'],
             'templatetype'  => $record['templatetype'],
-            'content'       => '<div><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQV'
+            'content'       => $record['content'] ?? '<div><img src="data:image/png;base64,'
+                . 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQV'
                 . 'R42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" width="20mm" height="10mm" alt=""></div><p>[[fullname]]</p>',
             'contentformat' => FORMAT_HTML,
             'pagesize'      => 'hagaki',

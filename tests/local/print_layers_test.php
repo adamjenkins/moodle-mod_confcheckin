@@ -213,28 +213,285 @@ final class print_layers_test extends advanced_testcase {
         $this->assertSame($drawn, $both);
     }
 
+    /** @var string A badge that fills its page: a cell for the holder, and static text at the foot. */
+    private const FULL_TEMPLATE = '<table cellpadding="0" cellspacing="0" width="100%"><tr><td height="110mm">'
+        . '<span style="font-size:20pt;">[[lastname]]</span><br><span style="font-size:28pt;">[[institution]]</span>'
+        . '</td></tr><tr><td height="24mm">STATICFOOT</td></tr></table>';
+
+    /**
+     * The font sizes a page's holder text is set in.
+     *
+     * @param \pdf $pdf
+     * @param int $page
+     * @return float[] Descending, each once
+     */
+    private function holder_sizes(\pdf $pdf, int $page): array {
+        // Only the sizes in force when text is drawn: other lines just restore the state.
+        $sizes = [];
+        $size = 0.0;
+        foreach (explode("\n", $pdf->layer_content($page, 'details')) as $line) {
+            if (preg_match_all('/\/F\d+ ([0-9.]+) Tf/', $line, $m)) {
+                $size = (float) end($m[1]);
+            }
+            if (str_ends_with($line, 'TJ ET Q')) {
+                $sizes[] = round($size, 2);
+            }
+        }
+        $sizes = array_unique($sizes);
+        rsort($sizes);
+        return $sizes;
+    }
+
+    /**
+     * A holder whose text is too long for the badge gets smaller text, not a second page: the same
+     * in one badge, in all badges in one PDF and in both print layers. Nobody else's text changes.
+     */
+    public function test_too_much_text_is_made_smaller(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $long = trim(str_repeat('Institute ', 25));
+        [$confcheckin, $tickets, $users] = $this->create_activity(self::FULL_TEMPLATE, [
+            ['firstname' => 'Zebedee', 'lastname' => 'Quinton', 'institution' => $long],
+            ['firstname' => 'Ann', 'lastname' => 'Lee', 'institution' => 'Xylo'],
+        ]);
+
+        $leftout = null;
+        $full = pdf_generator::build_combined($confcheckin, $tickets, 'badge', $leftout);
+        $this->assertSame(2, $full->getNumPages());
+        $this->assertSame([], $leftout);
+        $details = pdf_generator::build_layer($confcheckin, $tickets, 'badge', 'details', $leftout);
+        $this->assertSame(2, $details->getNumPages());
+        $this->assertSame([], $leftout);
+        foreach ([1, 2] as $page) {
+            $this->assertSame($this->ink($full->layer_content($page, 'full')), $this->ink($details->layer_content($page, 'full')));
+        }
+        [$size] = $this->holder_sizes($full, 1);
+        $this->assertLessThan(28, $size);
+        $this->assertGreaterThanOrEqual(16.8, $size);
+        $this->assertSame([28.0, 20.0], $this->holder_sizes($full, 2));
+
+        $tickettype = $DB->get_record('confcheckin_tickettype', ['confcheckin' => $confcheckin->id], '*', MUST_EXIST);
+        $single = pdf_generator::build($confcheckin, $tickettype, reset($tickets), $users[0], 'badge');
+        $this->assertSame(1, $single->getNumPages());
+        $this->assertSame($this->ink($full->layer_content(1, 'full')), $this->ink($single->layer_content(1, 'full')));
+
+        // The static art is where the blank stock has it, on both.
+        $blank = pdf_generator::build_layer($confcheckin, $tickets, 'badge', 'blank');
+        $this->assertSame($blank->static_fingerprint(1), $full->static_fingerprint(1));
+        $this->assertSame($blank->static_fingerprint(1), $full->static_fingerprint(2));
+    }
+
+    /**
+     * Small text stops at a size that can be read; text the template sets smaller stays as it is.
+     */
+    public function test_text_is_not_made_unreadable(): void {
+        $this->resetAfterTest();
+        $template = '<table cellpadding="0" cellspacing="0" width="100%"><tr><td height="110mm">'
+            . '<span style="font-size:28pt;">[[institution]]</span>'
+            . '<br><span style="font-size:6pt;">[[firstname]]</span><br><span style="font-size:4pt;">[[lastname]]</span>'
+            . '</td></tr><tr><td height="24mm">STATICFOOT</td></tr></table>';
+        [$confcheckin, $tickets] = $this->create_activity($template, [
+            ['firstname' => 'Zebedee', 'lastname' => 'Quinton', 'institution' => trim(str_repeat('Institute ', 25))],
+        ]);
+        $sizes = $this->holder_sizes(pdf_generator::build_combined($confcheckin, $tickets, 'badge'), 1);
+        $this->assertCount(3, $sizes);
+        $this->assertLessThan(28, $sizes[0]);
+        $this->assertGreaterThanOrEqual(5, $sizes[1]);
+        $this->assertLessThan(6, $sizes[1]);
+        $this->assertSame(4.0, $sizes[2]);
+    }
+
+    /** @var string A name block as on the MoodleMoot badge: each field on a line of its own, in a narrow cell. */
+    private const NAME_TEMPLATE = '<table cellpadding="0" cellspacing="0" width="100%"><tr><td width="74%" height="110mm" '
+        . 'style="font-size:4pt;"><span style="font-size:23pt;font-weight:bold;">[[lastname]]</span><br>'
+        . '<span style="font-size:15pt;">[[firstname]]</span><br>'
+        . '<span class="confcheckin-oneline" style="font-size:9pt;">[[institution]]</span><br>'
+        . '<span style="font-size:7.5pt;">[[department]]</span></td><td width="26%"></td></tr>'
+        . '<tr><td height="24mm">STATICFOOT</td></tr></table>';
+
+    /**
+     * The lines of holder text on a page, from the top: the sizes and the text of each.
+     *
+     * @param \pdf $pdf
+     * @param int $page
+     * @return array[] [size, text] of each line
+     */
+    private function holder_lines(\pdf $pdf, int $page): array {
+        $lines = [];
+        $size = 0.0;
+        foreach (explode("\n", $pdf->layer_content($page, 'details')) as $line) {
+            if (preg_match_all('/\/F\d+ ([0-9.]+) Tf/', $line, $m)) {
+                $size = round((float) end($m[1]), 2);
+            }
+            if (preg_match('/BT [0-9.]+ ([0-9.]+) Td \[\((.*)\)\] TJ ET Q$/s', $line, $m)) {
+                $text = mb_convert_encoding(stripcslashes($m[2]), 'UTF-8', 'UTF-16BE');
+                $lines[$m[1]] = [$size, ($lines[$m[1]][1] ?? '') . $text];
+            }
+        }
+        krsort($lines, SORT_NUMERIC);
+        return array_values($lines);
+    }
+
+    /**
+     * A long name is made smaller to stay on one line, before anything else is, and so is any
+     * element with the class confcheckin-oneline. Names that fit keep the template's size, and
+     * other text still wraps. Every way of printing gives the same badge.
+     */
+    public function test_long_names_stay_on_one_line(): void {
+        $this->resetAfterTest();
+        $department = 'Department of Creative Engineering and Information Systems';
+        [$confcheckin, $tickets] = $this->create_activity(self::NAME_TEMPLATE, [
+            ['lastname' => 'Featherstonehaugh-Montgomery', 'firstname' => 'Maximiliana Peggy',
+                'institution' => 'National Institute of Technology, Kitakyushu College', 'department' => $department],
+            ['lastname' => 'Lee', 'firstname' => 'Ann', 'institution' => 'Xylo', 'department' => 'Xy'],
+        ]);
+        $leftout = null;
+        $full = pdf_generator::build_combined($confcheckin, $tickets, 'badge', $leftout);
+        $lines = $this->holder_lines($full, 1);
+        $this->assertSame('Featherstonehaugh-Montgomery', $lines[0][1]);
+        $this->assertGreaterThanOrEqual(9.2, $lines[0][0]);
+        $this->assertLessThan(23, $lines[0][0]);
+        $this->assertSame('Maximiliana Peggy', str_replace("\u{a0}", ' ', $lines[1][1]));
+        $this->assertSame('National Institute of Technology, Kitakyushu College', str_replace("\u{a0}", ' ', $lines[2][1]));
+        $this->assertLessThan(9, $lines[2][0]);
+        // The department did not ask for one line: it wraps at its own size.
+        $this->assertCount(5, $lines);
+        $this->assertSame([7.5, 7.5], [$lines[3][0], $lines[4][0]]);
+        $this->assertSame([[23.0, 'Lee'], [15.0, 'Ann'], [9.0, 'Xylo'], [7.5, 'Xy']], $this->holder_lines($full, 2));
+        $this->assertSame([], $leftout);
+
+        $details = pdf_generator::build_layer($confcheckin, $tickets, 'badge', 'details');
+        $this->assertSame($this->ink($full->layer_content(1, 'full')), $this->ink($details->layer_content(1, 'full')));
+    }
+
+    /**
+     * A name too long for one line at 40% of its size wraps, at that size.
+     */
+    public function test_a_name_too_long_for_one_line_wraps(): void {
+        $this->resetAfterTest();
+        [$confcheckin, $tickets] = $this->create_activity(self::NAME_TEMPLATE, [
+            ['lastname' => trim(str_repeat('Featherstonehaugh ', 5)), 'firstname' => 'Ann', 'institution' => 'Xy',
+                'department' => 'Xy'],
+        ]);
+        $lines = $this->holder_lines(pdf_generator::build_combined($confcheckin, $tickets, 'badge'), 1);
+        $this->assertSame([9.2, 9.2], [$lines[0][0], $lines[1][0]]);
+        $this->assertSame([15.0, 'Ann'], $lines[count($lines) - 3]);
+    }
+
+    /**
+     * The class that asks for one line survives the cleaning of a template saved by web service.
+     */
+    public function test_oneline_class_survives_cleaning(): void {
+        $this->resetAfterTest();
+        $html = '<span class="confcheckin-oneline" style="font-size:9pt;">[[institution]]</span>';
+        $this->assertStringContainsString('class="confcheckin-oneline"', template_service::clean_html($html));
+    }
+
+    /**
+     * Too many talks make the small text smaller and leave the name as it is, at the same place on
+     * the badge: the template's element around a placeholder shrinks with it.
+     */
+    public function test_the_name_stays_when_smaller_talks_are_enough(): void {
+        $this->resetAfterTest();
+        $template = '<table cellpadding="0" cellspacing="0" width="100%"><tr><td height="110mm" style="font-size:4pt;">'
+            . '<span style="font-size:24pt;">[[lastname]]</span><br>'
+            . str_repeat('<span style="font-size:11pt;">[[institution]]</span><br>', 5)
+            . '<span style="font-size:11pt;">[[department]]</span></td></tr><tr><td height="24mm">STATICFOOT</td></tr></table>';
+        [$confcheckin, $tickets] = $this->create_activity($template, [
+            ['lastname' => 'Quinton', 'institution' => trim(str_repeat('Institutionally ', 15)), 'department' => 'Xy'],
+            ['lastname' => 'Quinton', 'institution' => 'Xylo', 'department' => 'Xy'],
+        ]);
+        $leftout = null;
+        $pdf = pdf_generator::build_combined($confcheckin, $tickets, 'badge', $leftout);
+        $this->assertSame([], $leftout);
+        $sizes = $this->holder_sizes($pdf, 1);
+        $this->assertSame(24.0, $sizes[0]);
+        $this->assertCount(2, $sizes);
+        $this->assertLessThan(11, $sizes[1]);
+        $name = fn (int $page): array => array_values(preg_grep(
+            '/' . bin2hex($this->utf16('Quinton')) . '/',
+            $this->ink($pdf->layer_content($page, 'full'))
+        ));
+        $this->assertCount(1, $name(1));
+        $this->assertSame($name(2), $name(1));
+    }
+
+    /**
+     * The holder's text is made smaller once, also inside a table of their own, where TCPDF lays
+     * each cell out as a document of its own; the template's text keeps its size.
+     */
+    public function test_text_in_a_nested_table_is_made_smaller_once(): void {
+        $this->resetAfterTest();
+        $confcheckin = $this->getDataGenerator()->create_module('confcheckin', [
+            'course' => $this->getDataGenerator()->create_course(['summary' => ''])->id,
+        ]);
+        $mark = placeholder::LAYER_ATTRIBUTE . '="' . placeholder::LAYER_HOLDER . '"';
+        $pdf = pdf_generator::new_document($confcheckin, 'badge');
+        $pdf->set_holder_scale(0.5, 5);
+        $pdf->AddPage();
+        $pdf->mark_layers_start();
+        $pdf->writeHTML('<table><tr><td><span style="font-size:20pt;">STATIC</span>'
+            . '<table ' . $mark . ' style="font-size:16pt;"><tr><td>Inherited '
+            . '<span style="font-size:24pt;">own</span></td></tr></table>'
+            . '</td></tr></table>', true, false, true, false, '');
+        $this->assertSame([12.0, 8.0], $this->holder_sizes($pdf, 1));
+        $this->assertStringContainsString(' 20.000000 Tf', $pdf->layer_content(1, 'blank'));
+    }
+
+    /**
+     * A holder whose text does not fit at any size is left out and named; the others are printed.
+     */
+    public function test_a_badge_that_cannot_fit_does_not_stop_the_others(): void {
+        $this->resetAfterTest();
+        [$confcheckin, $tickets] = $this->create_activity(str_replace('28pt', '60pt', self::FULL_TEMPLATE), [
+            ['firstname' => 'Zebedee', 'lastname' => 'Quinton', 'institution' => trim(str_repeat('Institute ', 25))],
+            ['firstname' => 'Ann', 'lastname' => 'Lee', 'institution' => 'Xy'],
+            ['firstname' => 'Bo', 'lastname' => 'Ng', 'institution' => 'Xy'],
+        ]);
+        foreach (['full' => 2, 'details' => 2, 'blank' => 1] as $layer => $pages) {
+            $leftout = null;
+            $pdf = $layer === 'full' ? pdf_generator::build_combined($confcheckin, $tickets, 'badge', $leftout)
+                : pdf_generator::build_layer($confcheckin, $tickets, 'badge', $layer, $leftout);
+            $this->assertSame($pages, $pdf->getNumPages(), $layer);
+            $this->assertSame(['Zebedee Quinton'], $leftout, $layer);
+            $this->assertStringNotContainsString($this->utf16('Quinton'), $this->bytes($pdf));
+        }
+        $leftout = null;
+        $this->assertNull(pdf_generator::build_combined($confcheckin, array_slice($tickets, 0, 1, true), 'badge', $leftout));
+        $this->assertSame(['Zebedee Quinton'], $leftout);
+    }
+
+    /**
+     * A template that needs two pages for anybody is printed as it is, not made smaller.
+     */
+    public function test_a_two_page_template_is_left_alone(): void {
+        $this->resetAfterTest();
+        $template = '<p><span style="font-size:20pt;">[[lastname]]</span></p><br pagebreak="true"><p>STATICBACK</p>';
+        [$confcheckin, $tickets] = $this->create_activity($template, [['firstname' => 'Ann', 'lastname' => 'Lee']]);
+        $leftout = null;
+        $pdf = pdf_generator::build_combined($confcheckin, $tickets, 'badge', $leftout);
+        $this->assertSame(2, $pdf->getNumPages());
+        $this->assertSame([], $leftout);
+        $this->assertSame([20.0], $this->holder_sizes($pdf, 1));
+    }
+
     /**
      * When a holder's content moves the static art (here static text on the same line as a
-     * longer name), neither layer is made, and the error names the holder whose badge moves it:
-     * the badges are compared with the layout most of them share (here the two Lees').
+     * longer name), that badge is left out of both layers: the badges are compared with the layout
+     * most of them share (here the two Lees').
      */
-    public function test_layers_refused_when_static_art_moves(): void {
+    public function test_badge_that_moves_the_static_art_is_left_out(): void {
         $this->resetAfterTest();
         [$confcheckin, $tickets] = $this->create_activity('<p>[[lastname]] STATICTAIL</p>', [
             ['firstname' => 'Ann', 'lastname' => 'Lee'],
             ['firstname' => 'Zebedee', 'lastname' => 'Quinton-Smythe'],
             ['firstname' => 'Bo', 'lastname' => 'Lee'],
         ]);
-
-        foreach (['blank', 'details'] as $layer) {
-            try {
-                pdf_generator::build_layer($confcheckin, $tickets, 'badge', $layer);
-                $this->fail('The static text moves with the name: no ' . $layer . ' layer');
-            } catch (\moodle_exception $e) {
-                $this->assertSame('error:layersmove', $e->errorcode);
-                $this->assertStringContainsString('Zebedee Quinton-Smythe', $e->getMessage());
-                $this->assertStringNotContainsString('Lee', $e->getMessage());
-            }
+        foreach (['blank' => 1, 'details' => 2] as $layer => $pages) {
+            $leftout = null;
+            $pdf = pdf_generator::build_layer($confcheckin, $tickets, 'badge', $layer, $leftout);
+            $this->assertSame($pages, $pdf->getNumPages());
+            $this->assertSame(['Zebedee Quinton-Smythe'], $leftout);
         }
     }
 
@@ -262,54 +519,6 @@ final class print_layers_test extends advanced_testcase {
         $this->assertCount(1, $static($full));
         $this->assertSame($static($full), $static($blank));
         $this->assertSame(2, pdf_generator::build_layer($confcheckin, $tickets, 'badge', 'details')->getNumPages());
-    }
-
-    /**
-     * The badges are compared with the layout most of them share, so the error names the holder
-     * whose long name wraps, not the others, whatever the order of the tickets.
-     */
-    public function test_layers_refused_names_only_the_holder_who_moves_the_art(): void {
-        $this->resetAfterTest();
-        $template = '<p><span style="font-size:26pt;">[[lastname]]</span></p><p>STATICCOURSE</p>';
-        [$confcheckin, $tickets] = $this->create_activity($template, [
-            ['firstname' => 'Zebedee', 'lastname' => 'Wolfeschlegelsteinhausen-Bergerdorff'],
-            ['firstname' => 'Ann', 'lastname' => 'Lee'],
-            ['firstname' => 'Bo', 'lastname' => 'Ng'],
-        ]);
-
-        try {
-            pdf_generator::build_layer($confcheckin, $tickets, 'badge', 'blank');
-            $this->fail('The long name wraps and moves the static text');
-        } catch (\moodle_exception $e) {
-            $this->assertSame('error:layersmove', $e->errorcode);
-            $this->assertStringContainsString('Wolfeschlegelsteinhausen-Bergerdorff', $e->getMessage());
-            $this->assertStringNotContainsString('Ann Lee', $e->getMessage());
-            $this->assertStringNotContainsString('Bo Ng', $e->getMessage());
-        }
-    }
-
-    /**
-     * The names in that error are escaped: badges.php shows it through redirect(), whose message
-     * is printed as HTML.
-     */
-    public function test_layers_refused_names_are_escaped(): void {
-        $this->resetAfterTest();
-        $template = '<p><span style="font-size:26pt;">[[lastname]]</span></p><p>STATICCOURSE</p>';
-        [$confcheckin, $tickets] = $this->create_activity($template, [
-            // An entity payload: the generator strips tags from names, so a tag would prove nothing.
-            ['firstname' => 'Zed &amp; Co', 'lastname' => 'Wolfeschlegelsteinhausen-Bergerdorff'],
-            ['firstname' => 'Ann', 'lastname' => 'Lee'],
-            ['firstname' => 'Bo', 'lastname' => 'Ng'],
-        ]);
-
-        try {
-            pdf_generator::build_layer($confcheckin, $tickets, 'badge', 'blank');
-            $this->fail('The long name wraps and moves the static text');
-        } catch (\moodle_exception $e) {
-            $this->assertSame('error:layersmove', $e->errorcode);
-            // Escaped once more, the entity prints as the text "&amp;", not as "&".
-            $this->assertStringContainsString('Zed &amp;amp; Co', $e->getMessage());
-        }
     }
 
     /**
@@ -383,7 +592,8 @@ final class print_layers_test extends advanced_testcase {
             'presentationinfo' => '<b>Sat</b> Talk title', 'ifpresenter' => '1'];
 
         $this->assertSame(
-            '<p><span ' . $attr . '>Quinton</span> at Moot</p><img ' . $attr . ' src="data:image/png;base64,AA">'
+            '<p><span ' . $attr . ' ' . placeholder::ONE_LINE_ATTRIBUTE . '="1">Quinton</span> at Moot</p>'
+                . '<img ' . $attr . ' src="data:image/png;base64,AA">'
                 . '<i title="Quinton"></i>',
             placeholder::render('<p>[[lastname]] at [[confcheckinname]]</p>[[qrcode]]<i title="[[lastname]]"></i>', $context, true)
         );

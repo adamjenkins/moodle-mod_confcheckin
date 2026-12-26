@@ -22,9 +22,8 @@ use advanced_testcase;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 /**
- * Tests for a template's bleed (2026-12-15): the print shop's sheet with crop marks for the one-PDF
- * badges and the blank stock, the trim for everything else, both from one layout; and no change at
- * all without a bleed.
+ * Tests for a template's bleed (2026-12-15): the print shop's sheet with crop marks for the
+ * blank stock, the trim for everything else, both from one layout; and no change at all without a bleed.
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -112,10 +111,35 @@ final class bleed_test extends advanced_testcase {
     }
 
     /**
+     * Every badge in one PDF is the cut size, by last and by first name: no crop marks and no bleed,
+     * which only the blank stock has (owner, 2026-12-26: "the print blank badge stock, that's the one
+     * that should have printer marks").
+     */
+    public function test_all_badges_in_one_pdf_have_no_printer_marks(): void {
+        $this->resetAfterTest();
+        [$confcheckin, $tickets] = $this->create_activity(5);
+        foreach ([$tickets, array_reverse($tickets, true)] as $sorted) {
+            $pdf = pdf_generator::build_combined($confcheckin, $sorted, 'badge');
+            $pdf->setCompression(false);
+            $bytes = $pdf->Output('', 'S');
+            foreach (['MediaBox', 'CropBox', 'BleedBox', 'TrimBox', 'ArtBox'] as $name) {
+                $this->assertSame(2, substr_count($bytes, $this->box($name, 10, 10, 110, 158)), $name);
+            }
+            $this->assertStringNotContainsString('1 1 1 1 K', $bytes);
+        }
+
+        $blank = pdf_generator::build_layer($confcheckin, $tickets, 'badge', 'blank');
+        $blank->setCompression(false);
+        $bytes = $blank->Output('', 'S');
+        $this->assertSame(1, substr_count($bytes, $this->box('MediaBox', 0, 0, 120, 168)));
+        $this->assertSame(1, substr_count($bytes, '1 1 1 1 K 0.3 w'));
+    }
+
+    /**
      * With a 5 mm bleed every page is laid out once on the print shop's sheet, 100 + 2 x (5 + 5) by
-     * 148 + 2 x (5 + 5) mm, the template starting at the bleed's edge. The one-PDF badges and the blank
-     * stock show the whole sheet, with the bleed and trim boxes and 16 crop mark lines; a single badge
-     * and the details print show the trim alone, with the same layout.
+     * 148 + 2 x (5 + 5) mm, the template starting at the bleed's edge. The blank stock shows the
+     * whole sheet, with the bleed and trim boxes and 8 crop mark lines; a single badge and the details
+     * print show the trim alone, with the same layout.
      */
     public function test_bleed_gives_the_shop_sheet_and_the_trim_from_one_layout(): void {
         $this->resetAfterTest();
@@ -128,15 +152,6 @@ final class bleed_test extends advanced_testcase {
         $this->assertEqualsWithDelta(5, $combined->getMargins()['left'], 0.01);
         $this->assertEqualsWithDelta(5, $combined->getMargins()['top'], 0.01);
         $page1 = $combined->layer_content(1, 'full');
-
-        $combined->setCompression(false);
-        $bytes = $combined->Output('', 'S');
-        $this->assertSame(2, substr_count($bytes, $this->box('MediaBox', 0, 0, 120, 168)));
-        $this->assertSame(2, substr_count($bytes, $this->box('BleedBox', 5, 5, 115, 163)));
-        $this->assertSame(2, substr_count($bytes, $this->box('TrimBox', 10, 10, 110, 158)));
-        $this->assertSame(2, substr_count($bytes, '1 1 1 1 K 0.3 w'));
-        // Two marks at each corner, one along each trim line: 8 per page.
-        $this->assertSame(16, preg_match_all('/^[0-9.]+ [0-9.]+ m [0-9.]+ [0-9.]+ l S$/m', $bytes));
 
         $single = pdf_generator::build($confcheckin, $tickettype, reset($tickets), $users[0], 'badge');
         // The same drawing: the combined page 1 only adds the graphics state TCPDF sets for the next page.
@@ -154,7 +169,10 @@ final class bleed_test extends advanced_testcase {
         $blank = pdf_generator::build_layer($confcheckin, $tickets, 'badge', 'blank');
         $blank->setCompression(false);
         $bytes = $blank->Output('', 'S');
+        $this->assertSame(1, substr_count($bytes, $this->box('BleedBox', 5, 5, 115, 163)));
         $this->assertSame(1, substr_count($bytes, $this->box('TrimBox', 10, 10, 110, 158)));
+        // Two marks at each corner, one along each trim line.
+        $this->assertSame(8, preg_match_all('/^[0-9.]+ [0-9.]+ m [0-9.]+ [0-9.]+ l S$/m', $bytes));
         $this->assertSame(1, substr_count($bytes, $this->box('MediaBox', 0, 0, 120, 168)));
         $this->assertSame(1, substr_count($bytes, '1 1 1 1 K 0.3 w'));
 

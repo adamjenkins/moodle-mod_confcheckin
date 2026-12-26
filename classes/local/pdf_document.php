@@ -188,6 +188,269 @@ class pdf_document extends \pdf {
         $this->setPageBuffer($page, $this->getPageBuffer($page) . "\n" . $marks . "\nQ");
     }
 
+    /** @var float What the holder's font sizes are multiplied by (set_holder_scale()). */
+    protected $holderscale = 1.0;
+
+    /** @var float The size, in points, that text is not made smaller than. */
+    protected $holderminimum = 0.0;
+
+    /** @var float The largest size, in points, of the text that is made smaller. */
+    protected $holderlargest = INF;
+
+    /** @var bool Whether names are kept on one line (keep_names_on_one_line()). */
+    protected $onelinenames = false;
+
+    /** @var int How many of the holder's marked elements are open (protected: TCPDF's rollback restores it). */
+    protected $holderdepth = 0;
+
+    /**
+     * Sets how large the holder's marked text is printed from now on, so that a long talk list or
+     * name can be made to fit. The template's own text and all images keep their size.
+     *
+     * @param float $scale 1 is the template's sizes
+     * @param float $minimum Points: no text is made smaller than this; smaller text stays as it is
+     * @param float $largest Points: text larger than this stays as it is
+     * @return void
+     */
+    public function set_holder_scale(float $scale, float $minimum, float $largest = INF): void {
+        $this->holderscale = $scale;
+        $this->holderminimum = $minimum;
+        $this->holderlargest = $largest;
+    }
+
+    /**
+     * Makes long names smaller so that each stays on one line, as placeholder::ONE_LINE_CLASS does
+     * for any element.
+     *
+     * @return void
+     */
+    public function keep_names_on_one_line(): void {
+        $this->onelinenames = true;
+    }
+
+    // phpcs:disable moodle.NamingConventions.ValidFunctionName -- TCPDF's name.
+    /**
+     * TCPDF's list of the elements of some HTML, with the holder's font sizes scaled. TCPDF lays a
+     * table cell out by calling this again with the cell's HTML: inside a table of the holder's all
+     * of it is the holder's, and sizes inherited from outside the cell are scaled already.
+     *
+     * A template element around nothing but the holder's text (<span style="font-size:24pt;">
+     * [[lastname]]</span>) is scaled with it: TCPDF would keep the line as high as the larger size.
+     *
+     * @param string $html
+     * @return array
+     */
+    protected function getHtmlDomArray($html) {
+        // phpcs:enable
+        $dom = parent::getHtmlDomArray($html);
+        $sizes = array_map(static fn (array $element) => $element['fontsize'] ?? null, $dom);
+        if ($this->holderscale < 1) {
+            $dom = $this->scale_holder_text($dom);
+        }
+
+        return $this->fit_lines($dom, $sizes);
+    }
+
+    /**
+     * Applies set_holder_scale() to TCPDF's DOM array.
+     *
+     * @param array $dom
+     * @return array
+     */
+    private function scale_holder_text(array $dom): array {
+        $nested = $this->holderdepth > 0;
+        $holders = [0 => $nested];
+        $wrappers = self::holder_only_elements($dom);
+        foreach ($dom as $key => $element) {
+            if ($key === 0) {
+                continue;
+            }
+            $parent = (int) ($element['parent'] ?? 0);
+            if (!empty($element['tag']) && empty($element['opening'])) {
+                // A closing tag goes back to what was in force around its element.
+                $parent = (int) ($dom[$parent]['parent'] ?? 0);
+            }
+            $holders[$key] = ($holders[$parent] ?? $nested) || self::is_marked($element) || isset($wrappers[$key]);
+            $size = $element['fontsize'] ?? null;
+            if ($size === null || !$holders[$key] || ($nested && $size == $dom[0]['fontsize'])) {
+                continue;
+            }
+            if ($size <= $this->holderlargest) {
+                $dom[$key]['fontsize'] = max(min($size, $this->holderminimum), $size * $this->holderscale);
+            }
+        }
+
+        return $dom;
+    }
+
+    /** @var float How small keeping text on one line makes it, against the size in the template. */
+    private const ONE_LINE_SMALLEST = 0.4;
+
+    /**
+     * Makes the text that asks for one line (names, placeholder::ONE_LINE_CLASS) smaller until its
+     * line fits the width of the cell, or page, being laid out. Text that would need less than
+     * ONE_LINE_SMALLEST of its size, or less than the smallest readable size, gets that size and
+     * wraps. Text that fits is not touched.
+     *
+     * @param array $dom TCPDF's HTML DOM array
+     * @param array $sizes The template's font size of each element, by id; null for text
+     * @return array
+     */
+    private function fit_lines(array $dom, array $sizes): array {
+        $width = $this->w - $this->rMargin - $this->lMargin - $this->cell_padding['L'] - $this->cell_padding['R'];
+        $lines = [[]];
+        $askers = [];
+        foreach ($dom as $key => $element) {
+            if ($key === 0) {
+                continue;
+            }
+            if (!empty($element['tag'])) {
+                if (!empty($element['block']) || in_array($element['value'], ['br', 'hr'], true)) {
+                    $lines[] = [];
+                }
+                continue;
+            }
+            $asker = null;
+            for ($at = (int) $element['parent']; $at > 0; $at = (int) $dom[$at]['parent']) {
+                if (in_array($dom[$at]['value'], ['td', 'th'], true)) {
+                    // TCPDF lays the cell out by itself, in its own width: fitted then.
+                    continue 2;
+                }
+                if ($this->asks_one_line($dom[$at])) {
+                    $asker = $at;
+                }
+            }
+            // Only elements have a font; text is written in that of the element around it.
+            $font = $dom[(int) $element['parent']];
+            $lines[count($lines) - 1][$key] = $this->GetStringWidth(
+                $element['value'],
+                $font['fontname'],
+                $font['fontstyle'],
+                $font['fontsize']
+            );
+            if ($asker !== null) {
+                $askers[$key] = $asker;
+            }
+        }
+
+        $wrappers = $askers ? self::holder_only_elements($dom) : [];
+        $factors = [];
+        foreach ($lines as $line) {
+            $own = array_sum(array_intersect_key($line, $askers));
+            $others = array_sum($line) - $own;
+            if ($own <= 0 || $own + $others <= $width) {
+                continue;
+            }
+            // A little less than the width: TCPDF wraps a line that fits it exactly.
+            $factor = ($width * 0.99 - $others) / $own;
+            if ($others > 0 && $factor < self::ONE_LINE_SMALLEST) {
+                // Inside a paragraph that wraps anyway: only the text itself has to fit.
+                $factor = min(1, $width * 0.99 / $own);
+            }
+            foreach (array_keys(array_intersect_key($line, $askers)) as $key) {
+                // Every element that holds nothing else, up to the one that asks and the template's
+                // elements around it: they set how high the line is.
+                for ($at = (int) $dom[$key]['parent']; $at > 0; $at = (int) $dom[$at]['parent']) {
+                    $around = $at < $askers[$key];
+                    $alone = !array_diff_key(self::text_inside($dom, $at), array_intersect_key($line, $askers));
+                    if (!$alone || ($around && !isset($wrappers[$at])) || !empty($dom[$at]['block'])) {
+                        break;
+                    }
+                    $factors[$at] = $factor;
+                }
+            }
+        }
+        foreach ($factors as $key => $factor) {
+            $size = $dom[$key]['fontsize'];
+            $smallest = max($this->holderminimum, $sizes[$key] * self::ONE_LINE_SMALLEST);
+            $dom[$key]['fontsize'] = min($size, max($smallest, $size * $factor));
+        }
+        if ($factors) {
+            foreach ($dom as $key => $element) {
+                if ($key > 0 && !empty($element['tag']) && empty($element['opening'])) {
+                    // A closing tag goes back to the size around its element.
+                    $dom[$key]['fontsize'] = $dom[(int) $dom[(int) $element['parent']]['parent']]['fontsize'];
+                }
+            }
+        }
+
+        return $dom;
+    }
+
+    /**
+     * Whether an element asks for its text to stay on one line.
+     *
+     * @param array $element An element of TCPDF's HTML DOM array
+     * @return bool
+     */
+    private function asks_one_line(array $element): bool {
+        $classes = preg_split('/\s+/', (string) ($element['attribute']['class'] ?? ''));
+        return in_array(placeholder::ONE_LINE_CLASS, $classes, true)
+            || ($this->onelinenames && !empty($element['attribute'][placeholder::ONE_LINE_ATTRIBUTE]));
+    }
+
+    /**
+     * The runs of text inside an element (or the run itself), blank ones left out.
+     *
+     * @param array $dom TCPDF's HTML DOM array
+     * @param int $element Element id
+     * @return bool[] Keyed by element id
+     */
+    private static function text_inside(array $dom, int $element): array {
+        $found = [];
+        foreach ($dom as $key => $candidate) {
+            if ($key === 0 || !empty($candidate['tag']) || trim((string) $candidate['value']) === '') {
+                continue;
+            }
+            for ($at = $key; $at > 0; $at = (int) $dom[$at]['parent']) {
+                if ($at === $element) {
+                    $found[$key] = true;
+                    break;
+                }
+            }
+        }
+        return $found;
+    }
+
+    /** @var string[] Elements that hold cells: their size is not the size of one run of text. */
+    private const TABLE_TAGS = ['table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th'];
+
+    /**
+     * The template's elements that hold text or images of the holder and none of the template's.
+     *
+     * @param array $dom TCPDF's HTML DOM array
+     * @return bool[] Keyed by element id
+     */
+    private static function holder_only_elements(array $dom): array {
+        $holder = [];
+        $static = [];
+        foreach ($dom as $key => $element) {
+            $istag = !empty($element['tag']);
+            $draws = $istag ? !empty($element['opening']) && $element['value'] === 'img'
+                : trim(str_replace("\u{a0}", ' ', html_entity_decode((string) $element['value']))) !== '';
+            if ($key === 0 || !$draws) {
+                continue;
+            }
+            $ancestors = [];
+            $marked = false;
+            for ($at = $key; $at > 0; $at = (int) $dom[$at]['parent']) {
+                $marked = $marked || self::is_marked($dom[$at]);
+                $ancestors[$at] = true;
+            }
+            if ($marked) {
+                $holder += $ancestors;
+            } else {
+                $static += $ancestors;
+            }
+        }
+
+        return array_filter(
+            array_diff_key($holder, $static),
+            static fn (int $key): bool => !in_array($dom[$key]['value'], self::TABLE_TAGS, true),
+            ARRAY_FILTER_USE_KEY
+        );
+    }
+
     /**
      * Marks the start of the template's own content on the current page. Everything TCPDF wrote
      * before it (the page set-up) stays in both layers; call it after AddPage(), before writeHTML().
@@ -195,6 +458,7 @@ class pdf_document extends \pdf {
      * @return void
      */
     public function mark_layers_start(): void {
+        $this->holderdepth = 0;
         $this->_out($this->layer_state() . ' ' . self::LAYER_MARK . 'page');
     }
 
@@ -216,8 +480,10 @@ class pdf_document extends \pdf {
             return parent::openHTMLTagHandler($dom, $key, $cell);
         }
         $this->_out($this->layer_state() . ' ' . self::LAYER_MARK . 'begin');
+        $this->holderdepth++;
         $dom = parent::openHTMLTagHandler($dom, $key, $cell);
         if (!empty($dom[$key]['self'])) {
+            $this->holderdepth--;
             $this->_out($this->layer_state() . ' ' . self::LAYER_MARK . 'end');
         }
 
@@ -239,6 +505,7 @@ class pdf_document extends \pdf {
         $dom = parent::closeHTMLTagHandler($dom, $key, $cell, $maxbottomliney);
         $opening = $dom[$dom[$key]['parent'] ?? -1] ?? null;
         if ($opening && empty($opening['self']) && self::is_marked($opening)) {
+            $this->holderdepth = max(0, $this->holderdepth - 1);
             $this->_out($this->layer_state() . ' ' . self::LAYER_MARK . 'end');
         }
 

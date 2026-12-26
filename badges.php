@@ -23,6 +23,8 @@
  * The one PDF can also be cut into print layers (layer=blank: the template's static art once,
  * for pre-printed stock; layer=details: each holder's own content alone, to overprint on it;
  * layer=full, the default, is the whole page) -- see pdf_generator::build_layer().
+ * Badges that do not fit even with smaller text are left out of the one PDF: their holders are named
+ * on a page first, and its button (leaveout=1) downloads the rest.
  *
  * A deleted user's ticket is silently skipped (there is no profile data left to
  * render), rather than failing the whole download. A certificate bulk download
@@ -47,6 +49,7 @@ $type = optional_param('type', 'badge', PARAM_ALPHA);
 $format = optional_param('format', 'zip', PARAM_ALPHA);
 $sort = optional_param('sort', 'lastname', PARAM_ALPHA);
 $layer = optional_param('layer', 'full', PARAM_ALPHA);
+$leaveout = optional_param('leaveout', 0, PARAM_BOOL);
 
 require_login();
 
@@ -79,20 +82,42 @@ raise_memory_limit(MEMORY_EXTRA);
 
 if ($format === 'pdf') {
     $tickets = ticket_service::sort_tickets_by_holder($tickets, $sort);
-    if ($layer === 'full') {
-        $pdf = pdf_generator::build_combined($confcheckin, $tickets, $type);
-    } else {
-        try {
-            $pdf = pdf_generator::build_layer($confcheckin, $tickets, $type, $layer);
-        } catch (\moodle_exception $e) {
-            if (!in_array($e->errorcode, ['error:layersmove', 'error:layersmovemore', 'error:layersplit'], true)) {
-                throw $e;
-            }
-            redirect($viewurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+    try {
+        $pdf = $layer === 'full'
+            ? pdf_generator::build_combined($confcheckin, $tickets, $type, $leftout)
+            : pdf_generator::build_layer($confcheckin, $tickets, $type, $layer, $leftout);
+    } catch (\moodle_exception $e) {
+        if ($e->errorcode !== 'error:layersplit') {
+            throw $e;
         }
+        redirect($viewurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+    }
+    if (!$pdf && $leftout) {
+        redirect($viewurl, get_string('error:nobadgefits', 'confcheckin'), null, \core\output\notification::NOTIFY_ERROR);
     }
     if (!$pdf) {
         redirect($viewurl, get_string('notickets', 'confcheckin'), null, \core\output\notification::NOTIFY_INFO);
+    }
+    if ($leftout && !$leaveout) {
+        // The download itself cannot say who is missing, so say it first.
+        $params = ['id' => $cm->id, 'type' => $type, 'format' => $format, 'sort' => $sort, 'layer' => $layer];
+        $PAGE->set_url('/mod/confcheckin/badges.php', $params);
+        $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string($type, 'confcheckin'));
+        $PAGE->set_heading(format_string($course->fullname));
+        $PAGE->activityheader->set_description('');
+        echo $OUTPUT->header();
+        echo $OUTPUT->notification(get_string('badgesleftout', 'confcheckin', count($leftout)), 'warning', false);
+        echo html_writer::alist(array_map('s', $leftout));
+        echo html_writer::tag('p', get_string('badgesleftouthelp', 'confcheckin'));
+        echo $OUTPUT->single_button(
+            new moodle_url('/mod/confcheckin/badges.php', $params + ['leaveout' => 1, 'sesskey' => sesskey()]),
+            get_string('badgesleftoutdownload', 'confcheckin'),
+            'get',
+            ['type' => 'primary']
+        );
+        echo $OUTPUT->single_button($viewurl, get_string('cancel'), 'get');
+        echo $OUTPUT->footer();
+        exit;
     }
     $pdf->Output(pdf_generator::combined_filename($confcheckin, $type, $layer), 'D');
     die();

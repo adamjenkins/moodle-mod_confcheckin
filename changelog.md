@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- *Print all badges (one PDF)*, by first and by last name, is the cut size without crop marks for a template with a
+  bleed, like a single badge. Only *Print blank badge stock* comes with the bleed and crop marks. Before, both did.
+- A long name on a badge is printed smaller, so that it stays on one line: `[[lastname]]`, `[[firstname]]` and
+  `[[fullname]]`, down to 40% of the template's size and never below 5 points; a name too long for that wraps.
+  Names that fit are printed as before. Any other element of any template does the same when it has the class
+  `confcheckin-oneline`, for example `<span class="confcheckin-oneline">[[institution]]</span>`.
+- A badge whose text is too long for one page is printed with smaller text: that holder's own text only, down
+  to 60% and never below 5 points. Every way of printing the badge gives the same result. Before, it ran onto
+  a second page.
+- A badge that still does not fit no longer stops *Print badge details only* and *Print blank badge stock* for
+  everybody. A page names the people whose badges are left out, then downloads the rest. All badges in one
+  PDF does the same, where such a badge took two pages.
+
 ## [0.4.0] - 2026-12-26
 
 No reported issues or pull requests went into these changes.

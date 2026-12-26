@@ -87,6 +87,21 @@ class pdf_generator {
     public const PRINT_LAYERS = ['full', 'blank', 'details'];
 
     /**
+     * @var float[] What a badge holder's font sizes can be multiplied by to make the badge fit, tried
+     * from the largest (2026-12-26: owner, "it can't flow onto the second page").
+     */
+    private const FIT_SCALES = [1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6];
+
+    /**
+     * @var float Points: text up to this size (talks, an institution) is made smaller first. Larger
+     * text, such as the name, is only touched when that is not enough.
+     */
+    private const FIT_SMALL_TEXT = 12.0;
+
+    /** @var float Points: fitting makes no text smaller than this. */
+    private const FIT_MINIMUM = 5.0;
+
+    /**
      * The built-in fallback content for a template type, used until an organiser
      * configures their own via templates.php. Deliberately simple: real visual
      * design is exactly what the TinyMCE editor lets an organiser customise.
@@ -255,7 +270,9 @@ class pdf_generator {
         string $templatetype
     ): \pdf {
         $pdf = self::new_document($confcheckin, $templatetype);
-        self::add_ticket_page($pdf, $confcheckin, $tickettype, $ticket, $user, $templatetype);
+        $content = self::get_template_content((int) $confcheckin->id, $templatetype);
+        $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $user, $templatetype);
+        self::write_fitted_page($pdf, $content, $context, self::reference_layout($confcheckin, $templatetype, $content));
 
         return $pdf;
     }
@@ -263,32 +280,50 @@ class pdf_generator {
     /**
      * Builds one PDF holding every ticket's page, in order (the "all badges in one PDF"
      * download, 2026-12-14). A ticket whose type or holder no longer exists is skipped,
-     * as in the ZIP download. The caller has already checked the capability and filtered
-     * the tickets to the holders the viewer may reach (ticket_service::get_download_tickets()).
-     * For a template with a bleed this is the print shop's PDF: every page the trim size plus the
-     * bleed, with crop marks (2026-12-15). A single ticket's PDF (build()) is the trim size.
+     * as in the ZIP download, and a badge that does not fit its page even with smaller text
+     * (write_fitted_page()) is left out and named in $leftout. The caller has already checked the
+     * capability and filtered the tickets to the holders the viewer may reach
+     * (ticket_service::get_download_tickets()). Every page is the trim size, also with a bleed: only
+     * the blank stock is on the print shop's sheet with crop marks (owner, 2026-12-26).
      *
      * @param \stdClass $confcheckin The confcheckin instance record
      * @param \stdClass[] $tickets Tickets of $confcheckin, in print order
      * @param string $templatetype One of self::VALID_TYPES
+     * @param string[]|null $leftout Set to the full names of the holders left out, not escaped
      * @return \pdf|null Null when no ticket could be printed
      */
-    public static function build_combined(\stdClass $confcheckin, array $tickets, string $templatetype): ?\pdf {
+    public static function build_combined(
+        \stdClass $confcheckin,
+        array $tickets,
+        string $templatetype,
+        ?array &$leftout = null
+    ): ?\pdf {
         global $DB;
 
+        $leftout = [];
+        $content = self::get_template_content((int) $confcheckin->id, $templatetype);
+        $reference = self::reference_layout($confcheckin, $templatetype, $content);
         $pdf = self::new_document($confcheckin, $templatetype);
         $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id]);
         $added = 0;
-        foreach ($tickets as $ticket) {
+        foreach ($tickets as $key => $ticket) {
             $tickettype = $tickettypes[$ticket->tickettypeid] ?? null;
             $holder = $tickettype ? \core_user::get_user((int) $ticket->userid) : null;
             if (!$tickettype || !$holder || $holder->deleted || (int) $ticket->confcheckin !== (int) $confcheckin->id) {
                 continue;
             }
-            self::add_ticket_page($pdf, $confcheckin, $tickettype, $ticket, $holder, $templatetype);
+            $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $holder, $templatetype);
+            if (self::write_fitted_page($pdf, $content, $context, $reference) === null && $reference !== null) {
+                $leftout[$key] = fullname($holder);
+            }
             $added++;
         }
-        $pdf->set_shop_boxes(true);
+        if ($leftout) {
+            // Made again without them, so that nothing of theirs (a QR code) is in the file.
+            $pdf = self::build_combined($confcheckin, array_diff_key($tickets, $leftout), $templatetype);
+            $leftout = array_values($leftout);
+            return $pdf;
+        }
 
         return $added ? $pdf : null;
     }
@@ -329,6 +364,9 @@ class pdf_generator {
         if ($setup['bleed'] > 0) {
             $pdf->set_trim($setup['width'], $setup['height'], $setup['bleed'], self::CROP_MARK_SPACE);
         }
+        if ($templatetype === 'badge') {
+            $pdf->keep_names_on_one_line();
+        }
         $pdf->SetPrintHeader(false);
         $pdf->SetPrintFooter(false);
         $pdf->SetCreator('Moodle mod_confcheckin');
@@ -359,30 +397,6 @@ class pdf_generator {
     }
 
     /**
-     * Adds one ticket's rendered template as a new page of $pdf.
-     *
-     * @param \pdf $pdf A document from new_document() for the same instance and type
-     * @param \stdClass $confcheckin The confcheckin instance record
-     * @param \stdClass $tickettype The confcheckin_tickettype record (must belong to $confcheckin)
-     * @param \stdClass $ticket The confcheckin_ticket record (must belong to $confcheckin)
-     * @param \stdClass $user The ticket holder's user record
-     * @param string $templatetype One of self::VALID_TYPES
-     * @return void
-     */
-    public static function add_ticket_page(
-        \pdf $pdf,
-        \stdClass $confcheckin,
-        \stdClass $tickettype,
-        \stdClass $ticket,
-        \stdClass $user,
-        string $templatetype
-    ): void {
-        $content = self::get_template_content((int) $confcheckin->id, $templatetype);
-        $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $user, $templatetype);
-        self::write_page($pdf, $content, $context, false);
-    }
-
-    /**
      * Builds the PDF of a template that need not be saved, for a real ticket or a made-up holder.
      *
      * @param \stdClass $confcheckin The confcheckin instance record
@@ -398,14 +412,16 @@ class pdf_generator {
         array $context
     ): \pdf {
         [$width, $height] = self::PAGE_SIZES[$template['pagesize']];
-        $pdf = self::new_document($confcheckin, $templatetype, [
+        $setup = [
             'pagesize' => $template['pagesize'],
             'width'    => $width,
             'height'   => $height,
             'margin'   => (int) $template['pagemargin'],
             'bleed'    => (int) $template['bleed'],
-        ]);
-        self::write_page($pdf, $template['content'], $context, false);
+        ];
+        $pdf = self::new_document($confcheckin, $templatetype, $setup);
+        $reference = self::reference_layout($confcheckin, $templatetype, $template['content'], $setup);
+        self::write_fitted_page($pdf, $template['content'], $context, $reference);
 
         return $pdf;
     }
@@ -439,17 +455,165 @@ class pdf_generator {
      * @param \pdf $pdf A document from new_document()
      * @param string $content Template content
      * @param array $context From placeholder::build_context()
-     * @param bool $marklayers Whether to mark the holder's content for the print layers
+     * @param array $fit What the holder's font sizes are multiplied by, and the largest size it applies to
      * @return void
      */
-    private static function write_page(\pdf $pdf, string $content, array $context, bool $marklayers): void {
-        $html = self::inline_images(placeholder::render($content, $context, $marklayers));
+    private static function write_page(\pdf $pdf, string $content, array $context, array $fit = [1.0, INF]): void {
+        $html = self::inline_images(placeholder::render($content, $context, true));
 
+        $pdf->set_holder_scale($fit[0], self::FIT_MINIMUM, $fit[1]);
         $pdf->AddPage();
-        if ($marklayers) {
-            $pdf->mark_layers_start();
-        }
+        $pdf->mark_layers_start();
         $pdf->writeHTML($html, true, false, true, false, '');
+    }
+
+    /**
+     * Renders a holder's page with their text as large as fits (2026-12-26): a talk list or name
+     * too long for the badge used to run onto a second page, and stopped the print layers for
+     * everybody. The first of fits() that gives one page with the static art where $reference has it
+     * is used; if none does, the first that gives one page. That depends only on the
+     * holder and the template, so every download prints the same badge.
+     *
+     * @param \pdf $pdf A document from new_document()
+     * @param string $content Template content
+     * @param array $context From placeholder::build_context()
+     * @param string|null $reference From reference_layout(); null prints the page as it is
+     * @return array|null The one of fits() used; null when the content takes more than one page
+     */
+    private static function write_fitted_page(\pdf $pdf, string $content, array $context, ?string $reference): ?array {
+        $first = $pdf->getNumPages() + 1;
+        $written = null;
+        $layouts = [];
+        // Puts the page in the PDF with a fit; its layout, or null when it takes more than one page.
+        $write = static function (array $fit) use ($pdf, $content, $context, $first, &$written, &$layouts): ?string {
+            $key = implode('|', $fit);
+            if ($written !== $key && !($written !== null && array_key_exists($key, $layouts))) {
+                self::remove_pages_from($pdf, $first);
+                self::write_page($pdf, $content, $context, $fit);
+                $written = $key;
+                $layouts[$key] = $pdf->getNumPages() === $first ? self::layout_of($pdf, $first) : null;
+            }
+            return $layouts[$key];
+        };
+        $all = self::fits();
+        $smallest = end($all);
+        $chosen = $all[0];
+        $layout = $write($chosen);
+        $fits = $layout !== null;
+        if ($reference !== null && $layout !== $reference) {
+            $chosen = $fits ? $chosen : $smallest;
+            $goals = [static fn (?string $layout): bool => $layout === $reference];
+            if (!$fits) {
+                $goals[] = static fn (?string $layout): bool => $layout !== null;
+            }
+            foreach ($goals as $goal) {
+                if (!$goal($write($smallest))) {
+                    continue;
+                }
+                foreach ($all as $fit) {
+                    if ($goal($write($fit))) {
+                        $chosen = $fit;
+                        break 2;
+                    }
+                }
+            }
+        }
+        if ($written !== implode('|', $chosen)) {
+            self::remove_pages_from($pdf, $first);
+            self::write_page($pdf, $content, $context, $chosen);
+        }
+
+        return $layouts[implode('|', $chosen)] !== null ? $chosen : null;
+    }
+
+    /**
+     * The ways to fit a badge, in the order they are tried: as the template has it, small text made
+     * smaller step by step, then all of the holder's text.
+     *
+     * @return array[] Each a scale and the largest size, in points, that it applies to
+     */
+    private static function fits(): array {
+        $fits = [[1.0, INF]];
+        foreach ([self::FIT_SMALL_TEXT, INF] as $largest) {
+            foreach (self::FIT_SCALES as $scale) {
+                if ($scale < 1) {
+                    $fits[] = [$scale, $largest];
+                }
+            }
+        }
+        return $fits;
+    }
+
+    /**
+     * Takes the last pages out of a PDF.
+     *
+     * @param \pdf $pdf
+     * @param int $first The first page to go
+     * @return void
+     */
+    private static function remove_pages_from(\pdf $pdf, int $first): void {
+        while ($pdf->getNumPages() >= $first) {
+            $pdf->deletePage($pdf->getNumPages());
+        }
+    }
+
+    /**
+     * Where a page's static art is, or '' for a page that cannot be split into print layers.
+     *
+     * @param \pdf $pdf
+     * @param int $page Page number, from 1
+     * @return string
+     */
+    private static function layout_of(\pdf $pdf, int $page): string {
+        try {
+            return $pdf->static_fingerprint($page);
+        } catch (\moodle_exception $e) {
+            return '';
+        }
+    }
+
+    /**
+     * Where a badge template's static art belongs: where it is on the badge of the made-up holder
+     * with two talks. Null for a template nobody's badge can be fitted to: another type (a ticket
+     * can take two pages), or a badge that takes more than one page for the made-up holder too.
+     *
+     * @param \stdClass $confcheckin The confcheckin instance record
+     * @param string $templatetype One of self::VALID_TYPES
+     * @param string $content Template content
+     * @param array|null $setup Page setup as in new_document()
+     * @return string|null
+     */
+    private static function reference_layout(
+        \stdClass $confcheckin,
+        string $templatetype,
+        string $content,
+        ?array $setup = null
+    ): ?string {
+        if ($templatetype !== 'badge') {
+            return null;
+        }
+        $setup ??= self::get_page_setup((int) $confcheckin->id, $templatetype);
+        // Kept for the request: the ZIP download makes a document per holder.
+        $cache = \cache::make_from_params(\cache_store::MODE_REQUEST, 'mod_confcheckin', 'referencelayouts');
+        $key = sha1($confcheckin->id . '|' . json_encode($setup) . '|' . $content);
+        $cached = $cache->get($key);
+        if ($cached === false) {
+            $pdf = self::new_document($confcheckin, $templatetype, $setup);
+            $context = placeholder::sample_context($confcheckin, $templatetype);
+            $layout = null;
+            foreach (self::fits() as $fit) {
+                self::remove_pages_from($pdf, 1);
+                self::write_page($pdf, $content, $context, $fit);
+                if ($pdf->getNumPages() === 1) {
+                    $layout = self::layout_of($pdf, 1);
+                    break;
+                }
+            }
+            $cached = ['layout' => $layout];
+            $cache->set($key, $cached);
+        }
+
+        return $cached['layout'];
     }
 
     /**
@@ -466,55 +630,57 @@ class pdf_generator {
      * it: a talk list or long name that pushes the sponsors down, a name on the same centred line
      * as static text. So every holder's static art (pdf_document::static_fingerprint()) is
      * compared with the layout most badges share; a badge that differs, or runs onto a second
-     * page, refuses both layers, naming its holder. The blank is cut from a badge with that layout,
-     * with the holder's content hidden and replaced by stand-ins (stand_in_context()).
+     * page, even with smaller text (write_fitted_page()), is left out and named in $leftout. The
+     * blank is cut from a badge with that layout, with the holder's content hidden and replaced by
+     * stand-ins (stand_in_context()).
      * Tickets are filtered as in build_combined().
      *
      * @param \stdClass $confcheckin The confcheckin instance record
      * @param \stdClass[] $tickets Tickets of $confcheckin, in print order
      * @param string $templatetype One of self::VALID_TYPES
      * @param string $layer 'blank' or 'details'
+     * @param string[]|null $leftout Set to the full names of the holders left out, not escaped
      * @return \pdf|null Null when no ticket could be printed
      * @throws \coding_exception for a layer other than 'blank' or 'details'
-     * @throws \moodle_exception error:layersmove when a holder's content moves the static art,
-     *         error:layersplit when the template cannot be split into layers
+     * @throws \moodle_exception error:layersplit when the template cannot be split into layers
      */
     public static function build_layer(
         \stdClass $confcheckin,
         array $tickets,
         string $templatetype,
-        string $layer
+        string $layer,
+        ?array &$leftout = null
     ): ?\pdf {
         global $DB;
 
+        $leftout = [];
         if ($layer !== 'blank' && $layer !== 'details') {
             throw new \coding_exception('Unknown print layer: ' . $layer);
         }
         $content = self::get_template_content((int) $confcheckin->id, $templatetype);
         $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id]);
+        $reference = self::reference_layout($confcheckin, $templatetype, $content);
         $pdf = self::new_document($confcheckin, $templatetype);
         $holders = [];
         $contexts = [];
-        $moved = [];
-        foreach ($tickets as $ticket) {
+        $fits = [];
+        foreach ($tickets as $key => $ticket) {
             $tickettype = $tickettypes[$ticket->tickettypeid] ?? null;
             $holder = $tickettype ? \core_user::get_user((int) $ticket->userid) : null;
             if (!$tickettype || !$holder || $holder->deleted || (int) $ticket->confcheckin !== (int) $confcheckin->id) {
                 continue;
             }
             $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $holder, $templatetype);
-            $pages = $pdf->getNumPages();
-            self::write_page($pdf, $content, $context, true);
-            if ($pdf->getNumPages() !== $pages + 1) {
+            $page = $pdf->getNumPages() + 1;
+            $fit = self::write_fitted_page($pdf, $content, $context, $reference);
+            if ($fit === null) {
                 // The holder's content ran onto another page: it pushed the static art too.
-                $moved[] = fullname($holder);
+                $leftout[$key] = fullname($holder);
                 continue;
             }
-            $holders[$pages + 1] = fullname($holder);
-            $contexts[$pages + 1] = $context;
-        }
-        if (!$holders && !$moved) {
-            return null;
+            $holders[$page] = [$key, fullname($holder)];
+            $contexts[$page] = $context;
+            $fits[$page] = $fit;
         }
 
         // The static art of every badge must be where it is on most of them. The blank stock is
@@ -522,30 +688,31 @@ class pdf_generator {
         // values instead, an empty name line would collapse and move everything below it.
         $fingerprints = array_map(fn (int $page): string => $pdf->static_fingerprint($page), array_keys($holders));
         $counts = array_count_values($fingerprints);
-        $reference = $fingerprints ? array_search(max($counts), $counts, true) : null;
+        $common = $fingerprints ? array_search(max($counts), $counts, true) : null;
         $blankpage = null;
         foreach (array_keys($holders) as $i => $page) {
-            if ($fingerprints[$i] !== $reference) {
-                $moved[] = $holders[$page];
+            if ($fingerprints[$i] !== $common) {
+                [$key, $name] = $holders[$page];
+                $leftout[$key] = $name;
             } else if ($blankpage === null) {
                 $blankpage = $page;
             }
         }
-        if ($moved) {
-            $shown = array_slice($moved, 0, 10);
-            // Escaped: the message is shown through redirect(), which prints it as HTML.
-            $a = (object) [
-                'names' => implode(', ', array_map('s', $shown)),
-                'count' => count($moved),
-                'more'  => count($moved) - count($shown),
-            ];
-            throw new \moodle_exception($a->more ? 'error:layersmovemore' : 'error:layersmove', 'confcheckin', '', $a);
+        if ($leftout) {
+            // Made again without them, so that nothing of theirs (a QR code) is in the file.
+            $pdf = self::build_layer($confcheckin, array_diff_key($tickets, $leftout), $templatetype, $layer);
+            // In print order.
+            $leftout = array_values(array_replace(array_intersect_key($tickets, $leftout), $leftout));
+            return $pdf;
+        }
+        if (!$holders) {
+            return null;
         }
 
         if ($layer === 'blank') {
             $blank = self::new_document($confcheckin, $templatetype);
-            self::write_page($blank, $content, self::stand_in_context($contexts[$blankpage]), true);
-            if ($blank->static_fingerprint(1) !== $reference) {
+            self::write_page($blank, $content, self::stand_in_context($contexts[$blankpage]), $fits[$blankpage]);
+            if ($blank->static_fingerprint(1) !== $common) {
                 // A stand-in changed the layout: an image whose printed size is not fixed by its tag.
                 throw new \moodle_exception('error:layersplit', 'confcheckin');
             }
