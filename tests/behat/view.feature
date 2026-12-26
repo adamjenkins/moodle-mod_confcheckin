@@ -57,6 +57,33 @@ Feature: The Conference check-in page offers each role its own actions
     And I should see "Buy or claim a ticket"
     And "//img[@alt='Your QR code']" "xpath_element" should not exist
 
+  @javascript
+  Scenario: A ticket of a hidden type is under the QR code, and its download follows the activity's switch
+    Given the following "mod_confcheckin > ticket types" exist:
+      | confcheckin | name  | visible |
+      | cc1         | Staff | 0       |
+    And the following "mod_confcheckin > tickets" exist:
+      | tickettype | user     |
+      | Staff      | student1 |
+    When I am on the "cc1" "Activity" page logged in as "student1"
+    Then "Your tickets" "heading" should appear after "//img[@alt='Your QR code']" "xpath_element"
+    And "Your tickets" "heading" should appear before "Buy or claim a ticket" "link"
+    And I should see "Staff" in the "region-main" "region"
+    And "Badge" "link" should exist in the "region-main" "region"
+    And I am on the "cc1" "confcheckin activity editing" page logged in as "teacher1"
+    And I expand all fieldsets
+    And I set the following fields to these values:
+      | Ticket sales open | 0 |
+      | Badges open       | 0 |
+    And I press "Save and display"
+    And I am on the "cc1" "Activity" page logged in as "student1"
+    And I should see "Not open for download at the moment: Badge."
+    And "Badge" "link" should not exist in the "region-main" "region"
+    And "Ticket" "link" should exist in the "region-main" "region"
+    And I follow "Buy or claim a ticket"
+    And I should see "Ticket sales are closed at the moment."
+    And "Redeem" "button" should not exist
+
   Scenario: A teacher sets a template's page size and margin
     Given I am on the "cc1" "Activity" page logged in as "teacher1"
     And I follow "Manage badge/ticket/receipt/certificate templates"

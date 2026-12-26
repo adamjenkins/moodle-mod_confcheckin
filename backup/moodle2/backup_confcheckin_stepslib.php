@@ -58,6 +58,7 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
 
         $confcheckin = new backup_nested_element('confcheckin', ['id'], [
             'name', 'intro', 'introformat', 'confprogramcmid', 'paymentaccountid', 'walkincertificate',
+            'salesopen', 'badgeopen', 'ticketopen', 'receiptopen', 'certificateopen',
             'timecreated', 'timemodified',
         ]);
 

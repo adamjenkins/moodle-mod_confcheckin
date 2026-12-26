@@ -43,12 +43,10 @@ require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\local\conference_ticket;
-use mod_confcheckin\local\documents;
 use mod_confcheckin\local\eligibility;
 use mod_confcheckin\local\instance_helper;
-use mod_confcheckin\local\scan_service;
 use mod_confcheckin\local\ticket_service;
-use mod_confcheckin\table\mytickets_table;
+use mod_confcheckin\output\my_tickets;
 
 $id = required_param('id', PARAM_INT);
 $action = optional_param('action', '', PARAM_ALPHA);
@@ -123,54 +121,12 @@ echo $OUTPUT->heading(get_string('purchaseticket', 'confcheckin'), $headinglevel
 
 // This user's existing tickets for this instance, shown so a repeat visit does not
 // look like nothing happened after a successful purchase/claim.
-$mytickets = $DB->get_records(
-    'confcheckin_ticket',
-    ['confcheckin' => $confcheckin->id, 'userid' => $USER->id],
-    'timecreated ASC'
-);
-if ($mytickets) {
-    $mytickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id]);
-    $canviewowncertificate = has_capability('mod/confcheckin:viewowncertificate', $context);
-    echo $OUTPUT->heading(get_string('mytickets', 'confcheckin'), $headinglevel + 1);
-    // Every data column sortable (owner, 2026-12-05): classes/table/mytickets_table.php.
-    $mytable = new mytickets_table($pageurl);
-    $mytable->setup();
-    // One badge per person (MoodleMoot 2027 spec item 4): only the badge ticket's row
-    // offers it; the badge shows the other tickets' markers.
-    $mybadgeticket = ticket_service::get_badge_ticket((int) $confcheckin->id, (int) $USER->id);
-    // Each ticket is checked in where it admits: the dinner ticket at the dinner.
-    $checkins = scan_service::ticket_checkin_times((int) $confcheckin->id, (int) $USER->id);
-    $attended = scan_service::has_attended((int) $confcheckin->id, (int) $USER->id);
-    foreach ($mytickets as $ticket) {
-        $tickettype = $mytickettypes[$ticket->tickettypeid] ?? null;
-        $gives = static fn (string $document): bool => $tickettype && documents::gives($tickettype, $document);
-        $downloadtypes = ($mybadgeticket && (int) $mybadgeticket->id === (int) $ticket->id) ? ['badge'] : [];
-        if ($gives('ticket')) {
-            $downloadtypes[] = 'ticket';
-        }
-        if ($ticket->origin === 'purchase' && $gives('receipt')) {
-            // No receipt for free/promo tickets -- Phase 4.3 decision, see badge.php.
-            $downloadtypes[] = 'receipt';
-        }
-        if ($attended && $canviewowncertificate && $gives('certificate')) {
-            $downloadtypes[] = 'certificate';
-        }
-        $downloadlinks = [];
-        foreach ($downloadtypes as $type) {
-            $downloadlinks[] = html_writer::link(
-                new moodle_url('/mod/confcheckin/badge.php', ['id' => $cm->id, 'ticketid' => $ticket->id, 'type' => $type]),
-                get_string($type, 'confcheckin')
-            );
-        }
+my_tickets::display($confcheckin, $cm, $context, (int) $USER->id, $pageurl, $headinglevel + 1);
 
-        $mytable->add_ticket(
-            $ticket,
-            format_string($tickettype->name ?? '?'),
-            isset($checkins[(int) $ticket->id]),
-            implode(' | ', $downloadlinks)
-        );
-    }
-    $mytable->print_table();
+if (!$confcheckin->salesopen) {
+    echo $OUTPUT->notification(get_string('error:salesclosed', 'confcheckin'), 'info', false);
+    echo $OUTPUT->footer();
+    exit;
 }
 
 // Promo code redemption box.

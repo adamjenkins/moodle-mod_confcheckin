@@ -18,13 +18,16 @@ namespace mod_confcheckin\table;
 
 /**
  * The promo code table (promocodes.php): sortable by code, ticket type, sponsor, uses and expiry;
- * the edit/delete icons are not. Default order: by code.
+ * the checkboxes and the edit/copy/delete icons are not. Default order: by code.
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class promocodes_table extends array_table {
+    /** @var string The checkboxes that "select all" and the button belong to. */
+    public const TOGGLEGROUP = 'confcheckin-promocodes';
+
     /**
      * Defines the columns.
      *
@@ -32,13 +35,29 @@ class promocodes_table extends array_table {
      */
     public function __construct(\moodle_url $baseurl) {
         parent::__construct(self::TABLES['promocodes'], $baseurl, [
+            'select'      => get_string('select'),
             'code'        => get_string('promocode', 'confcheckin'),
             'tickettype'  => get_string('grantsticketype', 'confcheckin'),
             'sponsor'     => get_string('promosponsor', 'confcheckin'),
             'uses'        => get_string('uses', 'confcheckin'),
             'timeexpires' => get_string('timeexpires', 'confcheckin'),
             'actions'     => '',
-        ], ['actions']);
+        ], ['select', 'actions']);
+    }
+
+    /**
+     * Puts "select all" at the head of the checkboxes, for the page with the form round the table.
+     *
+     * @return void
+     */
+    public function choose_rows(): void {
+        global $OUTPUT;
+        $this->headers[0] = $OUTPUT->render(new \core\output\checkbox_toggleall(self::TOGGLEGROUP, true, [
+            'id'           => 'confcheckin-promocodes-all',
+            'name'         => 'confcheckin-promocodes-all',
+            'label'        => get_string('selectall'),
+            'labelclasses' => 'visually-hidden',
+        ]));
     }
 
     /**
@@ -46,7 +65,7 @@ class promocodes_table extends array_table {
      *
      * @param \stdClass $promocode The promo code record
      * @param string $tickettypename The formatted name of the type it grants
-     * @param string $actionshtml The edit and delete icons
+     * @param string $actionshtml The edit, copy and delete icons
      * @param \moodle_url|null $reporturl The promo code report, for a viewer who may see it
      * @return void
      */
@@ -56,12 +75,21 @@ class promocodes_table extends array_table {
         string $actionshtml,
         ?\moodle_url $reporturl = null
     ): void {
+        global $OUTPUT;
+
         $uses = self::limit((int) $promocode->timesused, $promocode->maxuses);
         if ($reporturl && $promocode->timesused) {
             $uses = \html_writer::link(new \moodle_url($reporturl, ['code' => $promocode->id]), $uses);
         }
         $this->add_sortable_row(
             [
+                'select'      => $OUTPUT->render(new \core\output\checkbox_toggleall(self::TOGGLEGROUP, false, [
+                    'id'           => 'confcheckin-promocode-' . $promocode->id,
+                    'name'         => 'promocodeids[]',
+                    'value'        => $promocode->id,
+                    'label'        => get_string('selectpromocode', 'confcheckin', s($promocode->code)),
+                    'labelclasses' => 'visually-hidden',
+                ])),
                 'code'        => s($promocode->code),
                 'tickettype'  => $tickettypename,
                 'sponsor'     => s((string) $promocode->sponsor),

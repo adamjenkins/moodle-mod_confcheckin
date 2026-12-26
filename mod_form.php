@@ -135,6 +135,18 @@ class mod_confcheckin_mod_form extends moodleform_mod {
         $mform->setDefault('walkincertificate', 1);
         $mform->addHelpButton('walkincertificate', 'walkincertificate', 'confcheckin');
 
+        // Switches for the whole activity (owner, 2026-12-26), above those of each ticket type.
+        $mform->addElement('header', 'openheader', get_string('openheader', 'confcheckin'));
+        $mform->setExpanded('openheader');
+        $mform->addElement('advcheckbox', 'salesopen', get_string('salesopen', 'confcheckin'));
+        $mform->setDefault('salesopen', 1);
+        $mform->addHelpButton('salesopen', 'salesopen', 'confcheckin');
+        foreach (\mod_confcheckin\local\documents::OPEN_FIELDS as $field) {
+            $mform->addElement('advcheckbox', $field, get_string($field, 'confcheckin'));
+            $mform->setDefault($field, 1);
+            $mform->addHelpButton($field, 'documentopen', 'confcheckin');
+        }
+
         // Standard module elements (visibility, groups, etc.).
         $this->standard_coursemodule_elements();
 

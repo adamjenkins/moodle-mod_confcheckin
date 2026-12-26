@@ -29,13 +29,17 @@
 require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
+use mod_confcheckin\form\promocode_bulk_form;
 use mod_confcheckin\form\promocode_form;
 use mod_confcheckin\local\instance_helper;
+use mod_confcheckin\local\promocode_service;
 use mod_confcheckin\table\promocodes_table;
 
 $id = required_param('id', PARAM_INT);
 $deleteid = optional_param('delete', 0, PARAM_INT);
 $editid = optional_param('edit', 0, PARAM_INT);
+$copyid = optional_param('copy', 0, PARAM_INT);
+$bulk = optional_param('bulk', 0, PARAM_BOOL);
 $confirm = optional_param('confirm', 0, PARAM_BOOL);
 
 // The real login/capability/instance check happens inside require_manage() below
@@ -96,12 +100,52 @@ if ($deleteid) {
     );
 }
 
+// Several codes at once: the list posts the ticked codes here, then the form posts them back.
+if ($bulk) {
+    $bulkform = new promocode_bulk_form(new moodle_url($pageurl, ['bulk' => 1]), ['tickettypeoptions' => $tickettypeoptions]);
+    if ($bulkform->is_cancelled()) {
+        redirect($pageurl);
+    }
+    if ($formdata = $bulkform->get_data()) {
+        $changed = promocode_service::update_many(
+            (int) $confcheckin->id,
+            explode(',', $formdata->codes),
+            (int) $formdata->tickettypeid ?: null,
+            !empty($formdata->setexpiry),
+            !empty($formdata->timeexpires) ? (int) $formdata->timeexpires : null
+        );
+        redirect(
+            $pageurl,
+            get_string('promocodesupdated', 'confcheckin', $changed),
+            null,
+            \core\output\notification::NOTIFY_SUCCESS
+        );
+    }
+    $ids = $bulkform->is_submitted()
+        ? explode(',', required_param('codes', PARAM_SEQUENCE))
+        : optional_param_array('promocodeids', [], PARAM_INT);
+    $chosen = promocode_service::get_many((int) $confcheckin->id, $ids);
+    if (!$chosen) {
+        redirect($pageurl, get_string('error:nopromocodeschosen', 'confcheckin'), null, \core\output\notification::NOTIFY_ERROR);
+    }
+    $bulkform->set_data(['codes' => implode(',', array_keys($chosen))]);
+
+    $headinglevel = $PAGE->activityheader->get_heading_level();
+    echo $OUTPUT->header();
+    echo $OUTPUT->heading(get_string('editpromocodes', 'confcheckin', count($chosen)), $headinglevel);
+    echo html_writer::tag('p', s(implode(', ', array_column($chosen, 'code'))));
+    $bulkform->display();
+    echo $OUTPUT->footer();
+    exit;
+}
+
 // When editing, the code must belong to this instance -- the same instance-scoping
 // IDOR check already applied to deletion above.
 $editpromocode = null;
 if ($editid) {
     $editpromocode = instance_helper::require_promocode_in_instance($confcheckin->id, $editid);
 }
+$copypromocode = $copyid && !$editid ? instance_helper::require_promocode_in_instance($confcheckin->id, $copyid) : null;
 
 $formcustomdata = [
     'editing'           => (bool) $editid,
@@ -109,7 +153,11 @@ $formcustomdata = [
     'confcheckinid'     => $confcheckin->id,
     'excludeid'         => $editid,
 ];
-$promocodeform = new promocode_form($pageurl, $formcustomdata);
+// The posted form names the code too: without it, saving a code finds itself and calls it a duplicate.
+$promocodeform = new promocode_form(
+    new moodle_url($pageurl, array_filter(['edit' => $editid, 'copy' => $copypromocode ? $copyid : 0])),
+    $formcustomdata
+);
 
 if ($editpromocode) {
     $promocodeform->set_data((object) [
@@ -120,12 +168,17 @@ if ($editpromocode) {
         'maxuses'      => $editpromocode->maxuses,
         'timeexpires'  => $editpromocode->timeexpires,
     ]);
+} else {
+    // A copy keeps the code to be changed; saving it unchanged is refused as a duplicate.
+    $promocodeform->set_data(
+        $copypromocode ? promocode_service::form_values($copypromocode) : promocode_service::defaults((int) $confcheckin->id)
+    );
 }
 
 if ($promocodeform->is_cancelled()) {
     redirect($pageurl);
 } else if ($formdata = $promocodeform->get_data()) {
-    $promocodeid = (int) ($formdata->promocodeid ?? 0);
+    $promocodeid = $editid;
 
     // Re-verify server-side that the submitted tickettypeid belongs to this instance,
     // even though the form's own validation() already checked it against the
@@ -182,6 +235,8 @@ $promocodes = $DB->get_records('confcheckin_promocode', ['confcheckin' => $confc
 if ($promocodes) {
     // Every data column sortable (owner, 2026-12-05): classes/table/promocodes_table.php.
     $table = new promocodes_table($pageurl);
+    $table->choose_rows();
+    echo html_writer::start_tag('form', ['method' => 'post', 'action' => (new moodle_url($pageurl, ['bulk' => 1]))->out(false)]);
     $table->setup();
 
     foreach ($promocodes as $promocode) {
@@ -191,6 +246,13 @@ if ($promocodes) {
             new pix_icon('t/edit', get_string('edit')),
             null,
             ['title' => get_string('edit')]
+        );
+
+        $copylink = $OUTPUT->action_icon(
+            new moodle_url($pageurl, ['copy' => $promocode->id]),
+            new pix_icon('t/copy', get_string('copy', 'confcheckin')),
+            null,
+            ['title' => get_string('copy', 'confcheckin')]
         );
 
         $deleteurl = new moodle_url($pageurl, ['delete' => $promocode->id, 'sesskey' => sesskey()]);
@@ -204,20 +266,36 @@ if ($promocodes) {
         $table->add_promocode(
             $promocode,
             $tickettypeoptions[$promocode->tickettypeid] ?? get_string('error:invalidtickettype', 'confcheckin'),
-            $editlink . ' ' . $deletelink,
+            $editlink . ' ' . $copylink . ' ' . $deletelink,
             $reporturl
         );
     }
 
     $table->print_table();
+    echo html_writer::tag('button', get_string('editselected', 'confcheckin'), [
+        'type'            => 'submit',
+        'class'           => 'btn btn-secondary mb-4',
+        'data-action'     => 'toggle',
+        'data-togglegroup' => promocodes_table::TOGGLEGROUP,
+        'data-toggle'     => 'action',
+        'disabled'        => 'disabled',
+    ]);
+    echo html_writer::end_tag('form');
 } else {
     echo $OUTPUT->notification(get_string('nopromocodes', 'confcheckin'), 'info');
 }
 
 echo $OUTPUT->heading(
-    $editid ? get_string('editpromocode', 'confcheckin') : get_string('addpromocode', 'confcheckin'),
+    match (true) {
+        (bool) $editid => get_string('editpromocode', 'confcheckin'),
+        (bool) $copypromocode => get_string('copypromocode', 'confcheckin', s($copypromocode->code)),
+        default => get_string('addpromocode', 'confcheckin'),
+    },
     $headinglevel + 1
 );
+if ($copypromocode) {
+    echo html_writer::tag('p', get_string('copypromocode_desc', 'confcheckin'));
+}
 $promocodeform->display();
 
 echo $OUTPUT->footer();

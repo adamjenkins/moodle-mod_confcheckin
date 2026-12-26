@@ -526,5 +526,20 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122604, 'confcheckin');
     }
 
+    if ($oldversion < 2026122606) {
+        // The activity's own switches: ticket sales, and each document for its holders. All open, so
+        // existing activities work as before.
+        $table = new xmldb_table('confcheckin');
+        $previous = 'walkincertificate';
+        foreach (['salesopen', 'badgeopen', 'ticketopen', 'receiptopen', 'certificateopen'] as $name) {
+            $field = new xmldb_field($name, XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', $previous);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+            $previous = $name;
+        }
+        upgrade_mod_savepoint(true, 2026122606, 'confcheckin');
+    }
+
     return true;
 }

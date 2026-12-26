@@ -2,8 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- *Open or closed* in the activity settings: one switch for ticket sales (buying, free tickets and promo codes) and
+  one each for badges, tickets, receipts and certificates, for the whole activity. All are open by default, also
+  after the upgrade. Organisers can always download, automatic, door and sponsors' tickets are still issued, and
+  someone who is already paying still gets the ticket. New columns `salesopen`, `badgeopen`, `ticketopen`,
+  `receiptopen` and `certificateopen` in `confcheckin`, kept in backups.
+- *Manage promo codes*: a copy button per code; several codes can be ticked, or all of them, to change their ticket
+  type or expiry date together; and a new code starts with the settings of the code added last.
+- *Your tickets*, with the downloads, on the activity page under the QR code. It stays on the purchase page.
+
 ### Changed
 
+- A promo code can have any length; the minimum of 6 characters is gone. Ten wrong codes still lock a person out of
+  promo codes for 15 minutes.
 - *Print all badges (one PDF)*, by first and by last name, is the cut size without crop marks for a template with a
   bleed, like a single badge. Only *Print blank badge stock* comes with the bleed and crop marks. Before, both did.
 - A long name on a badge is printed smaller, so that it stays on one line: `[[lastname]]`, `[[firstname]]` and
@@ -16,6 +29,11 @@
 - A badge that still does not fit no longer stops *Print badge details only* and *Print blank badge stock* for
   everybody. A page names the people whose badges are left out, then downloads the rest. All badges in one
   PDF does the same, where such a badge took two pages.
+
+### Fixed
+
+- A promo code can be edited. Saving one without changing the code itself was refused with "That code is already in
+  use for this activity", so its ticket type, uses, sponsor and expiry date could not be corrected.
 
 ## [0.4.0] - 2026-12-26
 

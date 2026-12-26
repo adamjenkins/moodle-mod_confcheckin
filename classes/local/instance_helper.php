@@ -181,7 +181,8 @@ class instance_helper {
      * mod/confcheckin:viewowncertificate. Anyone else needs
      * mod/confcheckin:downloadbadges and, in separate groups, a holder they can reach
      * (can_access_holder()). A certificate needs a recorded check-in, a receipt a purchased
-     * ticket, and every document a ticket type that gives it, whoever asks.
+     * ticket, and every document a ticket type that gives it, whoever asks. While the organiser
+     * has closed a document (documents::is_open()), only mod/confcheckin:downloadbadges gets it.
      *
      * @param \cm_info|\stdClass $cm The activity's course module
      * @param \context_module $context The activity's context
@@ -198,6 +199,8 @@ class instance_helper {
         string $type,
         int $viewerid
     ): void {
+        global $DB;
+
         $isowner = (int) $ticket->userid === $viewerid;
         if ($type === 'certificate') {
             if ($isowner) {
@@ -227,6 +230,13 @@ class instance_helper {
             : in_array((int) $ticket->tickettypeid, documents::type_ids((int) $ticket->confcheckin, $type), true);
         if (!$gives) {
             throw new \moodle_exception('error:documentnotgiven', 'confcheckin');
+        }
+
+        if (!has_capability('mod/confcheckin:downloadbadges', $context, $viewerid)) {
+            $confcheckin = $DB->get_record('confcheckin', ['id' => $ticket->confcheckin], '*', MUST_EXIST);
+            if (!documents::is_open($confcheckin, $type)) {
+                throw new \moodle_exception('error:documentclosed', 'confcheckin');
+            }
         }
     }
 

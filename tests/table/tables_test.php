@@ -225,11 +225,11 @@ final class tables_test extends advanced_testcase {
     public function test_promocodes_table_sorts(): void {
         $this->resetAfterTest();
         $codes = [
-            (object) ['code' => 'MOOT27C_B', 'sponsor' => 'Acme', 'timesused' => 5, 'maxuses' => null,
+            (object) ['id' => 1, 'code' => 'MOOT27C_B', 'sponsor' => 'Acme', 'timesused' => 5, 'maxuses' => null,
                 'timeexpires' => null],
-            (object) ['code' => 'MOOT27C_A', 'sponsor' => null, 'timesused' => 9, 'maxuses' => 10,
+            (object) ['id' => 2, 'code' => 'MOOT27C_A', 'sponsor' => null, 'timesused' => 9, 'maxuses' => 10,
                 'timeexpires' => 2000000000],
-            (object) ['code' => 'MOOT27C_C', 'sponsor' => null, 'timesused' => 0, 'maxuses' => 1,
+            (object) ['id' => 3, 'code' => 'MOOT27C_C', 'sponsor' => null, 'timesused' => 0, 'maxuses' => 1,
                 'timeexpires' => 1900000000],
         ];
         $build = function (string $column, int $direction = SORT_ASC) use ($codes): promocodes_table {

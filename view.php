@@ -17,8 +17,8 @@
 /**
  * Main view page for mod_confcheckin.
  *
- * Renders the activity intro, the viewer's own QR code if they hold a ticket, and capability-gated links into every screen this
- * plugin now has (ticket type/promo code/template management, ticket purchase,
+ * Renders the activity intro, the viewer's own QR code and tickets if they hold any, and
+ * capability-gated links into every screen this plugin now has (ticket type/promo code/template management, ticket purchase,
  * bulk badge/ticket/receipt/certificate downloads, the QR scanner). No general
  * "view this activity" capability exists -- plain course-module visibility
  * (require_login()) gates the page itself, and each link below is only shown to a
@@ -62,6 +62,9 @@ $headershowsintro = empty($PAGE->layout_options['noactivityheader'])
     && empty($activityheaderoptions['nodescription'])
     && empty($activityheaderoptions['nocompletion']);
 
+// Asked for before the header is printed, as on the purchase page.
+$headinglevel = $PAGE->activityheader->get_heading_level();
+
 echo $OUTPUT->header();
 
 if (!$headershowsintro && trim((string) $confcheckin->intro) !== '') {
@@ -74,6 +77,8 @@ if (!$headershowsintro && trim((string) $confcheckin->intro) !== '') {
 
 // First on the page, so that a ticket holder finds it at once at the door (owner, 2026-12-26).
 echo \mod_confcheckin\output\pass_card::html((int) $confcheckin->id, $USER);
+// And their tickets under it, those of hidden types too (owner, 2026-12-26).
+\mod_confcheckin\output\my_tickets::display($confcheckin, $cm, $context, (int) $USER->id, $pageurl, $headinglevel);
 
 $links = [];
 if (has_capability('mod/confcheckin:purchase', $context)) {

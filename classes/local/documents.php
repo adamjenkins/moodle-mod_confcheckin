@@ -36,6 +36,14 @@ class documents {
         'certificate' => 'givescertificate',
     ];
 
+    /** @var string[] Document type => the confcheckin column that opens it to holders in the whole activity. */
+    public const OPEN_FIELDS = [
+        'badge'       => 'badgeopen',
+        'ticket'      => 'ticketopen',
+        'receipt'     => 'receiptopen',
+        'certificate' => 'certificateopen',
+    ];
+
     /** @var string[] Every switch of a ticket type that set() flips => its column. */
     public const SWITCHES = self::FIELDS + ['conference' => 'isconference', 'issuable' => 'issuable'];
 
@@ -48,6 +56,18 @@ class documents {
      */
     public static function gives(\stdClass $tickettype, string $document): bool {
         return !empty($tickettype->{self::FIELDS[$document]});
+    }
+
+    /**
+     * Whether holders can download a document in this activity now, whatever their ticket type gives
+     * (owner, 2026-12-26: "a master switch for them, open or closed"). Organisers always can.
+     *
+     * @param \stdClass $confcheckin The confcheckin record
+     * @param string $document A key of OPEN_FIELDS
+     * @return bool
+     */
+    public static function is_open(\stdClass $confcheckin, string $document): bool {
+        return !empty($confcheckin->{self::OPEN_FIELDS[$document]});
     }
 
     /**

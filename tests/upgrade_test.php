@@ -190,6 +190,29 @@ final class upgrade_test extends advanced_testcase {
     }
 
     /**
+     * 2026122606 adds the activity's switches, open for existing activities.
+     */
+    public function test_2026122606_adds_open_switches(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/confcheckin/db/upgrade.php');
+        $this->resetAfterTest();
+
+        $fields = ['salesopen', 'badgeopen', 'ticketopen', 'receiptopen', 'certificateopen'];
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+        foreach ($fields as $field) {
+            $DB->get_manager()->drop_field(new \xmldb_table('confcheckin'), new \xmldb_field($field));
+        }
+        set_config('version', 2026122605, 'mod_confcheckin');
+        $this->assertTrue(xmldb_confcheckin_upgrade(2026122605));
+        $record = $DB->get_record('confcheckin', ['id' => $confcheckin->id]);
+        foreach ($fields as $field) {
+            $this->assertEquals(1, $record->$field, $field);
+        }
+    }
+
+    /**
      * 2026121504 has the sponsor tables and the guest ticket fields, and runs again safely.
      */
     public function test_2026121504_adds_sponsors(): void {

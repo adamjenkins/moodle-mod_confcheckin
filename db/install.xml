@@ -13,6 +13,11 @@
         <FIELD NAME="confprogramcmid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Course-module id of the mod_confprogram instance this checkin instance checks presenter-ticket eligibility against. Nullable (Phase 4.3): unlike mod_confscheduler's confprogramcmid (a hard requirement), a confcheckin instance with no link simply has no usable presenteronly ticket types -- see classes/local/eligibility.php's docblock for the exact behaviour"/>
         <FIELD NAME="paymentaccountid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="core_payment account id (payment.accountid) this instance's paid ticket types are payable to. Nullable: an instance selling only free/promo ticket types never needs one. Not a real foreign key: core_payment's account table lives outside this plugin's install.xml lineage"/>
         <FIELD NAME="walkincertificate" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a person let in without a ticket (a walk-in) at a checkpoint that counts for attendance earns the certificate too (owner, 2026-12-15)"/>
+        <FIELD NAME="salesopen" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="0: nobody can buy or claim a ticket or use a promo code; organisers, the door, sponsors and automatic tickets are not affected"/>
+        <FIELD NAME="badgeopen" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="0: holders cannot download their badge; organisers can"/>
+        <FIELD NAME="ticketopen" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="0: holders cannot download their ticket PDF; organisers can"/>
+        <FIELD NAME="receiptopen" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="0: holders cannot download their receipt; organisers can"/>
+        <FIELD NAME="certificateopen" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="0: holders cannot download their certificate; organisers can"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>

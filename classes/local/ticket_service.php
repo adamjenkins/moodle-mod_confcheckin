@@ -129,6 +129,7 @@ class ticket_service {
                 throw new \moodle_exception('error:tickettypenotfree', 'confcheckin');
             }
 
+            self::require_sales_open($confcheckinid);
             self::require_issuable($tickettype);
             self::require_eligible($confcheckinid, $tickettype, $userid);
             self::require_within_maxperuser($tickettype, $userid);
@@ -166,6 +167,8 @@ class ticket_service {
      */
     public static function redeem_promocode(int $confcheckinid, string $code, int $userid): \stdClass {
         global $DB;
+
+        self::require_sales_open($confcheckinid);
 
         // Attempt throttle (security audit 2026-10-28, F4): organiser-chosen codes
         // can be short, so unlimited guesses could find one. After
@@ -230,6 +233,22 @@ class ticket_service {
             return $ticket;
         } catch (\Throwable $e) {
             $transaction->rollback($e);
+        }
+    }
+
+    /**
+     * Refuses while the organiser has closed ticket sales in the whole activity: buying, free
+     * tickets and promo codes. Tickets given by the organiser's side (the door, sponsors, automatic
+     * tickets) do not ask, and neither does the delivery of a ticket that is already paid.
+     *
+     * @param int $confcheckinid The confcheckin instance id
+     * @return void
+     * @throws \moodle_exception error:salesclosed
+     */
+    private static function require_sales_open(int $confcheckinid): void {
+        global $DB;
+        if (!$DB->get_field('confcheckin', 'salesopen', ['id' => $confcheckinid], MUST_EXIST)) {
+            throw new \moodle_exception('error:salesclosed', 'confcheckin');
         }
     }
 
@@ -330,6 +349,7 @@ class ticket_service {
         // a conference ticket the buyer got meanwhile.
         $underway = self::checkout_cache()->get(self::checkout_key($tickettype, $userid));
         if (!$underway) {
+            self::require_sales_open($confcheckinid);
             self::require_issuable($tickettype);
         }
         self::require_eligible($confcheckinid, $tickettype, $userid);

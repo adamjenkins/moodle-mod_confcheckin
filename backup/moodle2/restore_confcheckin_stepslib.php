@@ -101,6 +101,10 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $data->course = $this->get_courseid();
         $data->name = clean_param((string) $data->name, PARAM_TEXT);
         $data->walkincertificate = empty($data->walkincertificate) ? 0 : 1;
+        foreach (['salesopen', ...array_values(\mod_confcheckin\local\documents::OPEN_FIELDS)] as $field) {
+            // A backup from before these switches has none: open, as the activity was.
+            $data->$field = (int) (bool) ($data->$field ?? 1);
+        }
 
         $newitemid = $DB->insert_record('confcheckin', $data);
         $this->apply_activity_instance($newitemid);

@@ -45,6 +45,7 @@ class behat_mod_confcheckin extends behat_base {
         $cm = $this->get_cm_by_activity_name('confcheckin', $identifier);
         return match (strtolower($type)) {
             'sponsor page' => new moodle_url('/mod/confcheckin/sponsor.php', ['id' => $cm->id]),
+            'promo codes page' => new moodle_url('/mod/confcheckin/promocodes.php', ['id' => $cm->id]),
             'templates page' => new moodle_url('/mod/confcheckin/templates.php', ['id' => $cm->id]),
             'receipt amounts page' => new moodle_url('/mod/confcheckin/receiptamounts.php', ['id' => $cm->id]),
             default => throw new Exception("Unrecognised confcheckin page type '{$type}'."),

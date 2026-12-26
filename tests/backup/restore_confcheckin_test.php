@@ -907,6 +907,54 @@ final class restore_confcheckin_test extends \restore_date_testcase {
     }
 
     /**
+     * The activity's switches are restored, and are open from a backup made before they existed.
+     */
+    public function test_open_switches_are_restored(): void {
+        global $CFG, $DB, $USER;
+
+        $fields = ['salesopen', 'badgeopen', 'ticketopen', 'receiptopen', 'certificateopen'];
+        [$course] = $this->create_course_and_module('confcheckin', array_fill_keys($fields, 0));
+        $new = $DB->get_record('confcheckin', ['course' => $this->backup_and_restore($course)], '*', MUST_EXIST);
+        foreach ($fields as $field) {
+            $this->assertEquals(0, $new->$field, $field);
+        }
+
+        $bc = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            $course->id,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            $USER->id
+        );
+        $backupid = $bc->get_backupid();
+        $bc->execute_plan();
+        $bc->destroy();
+        $files = glob($CFG->tempdir . '/backup/' . $backupid . '/activities/confcheckin_*/confcheckin.xml');
+        $this->assertCount(1, $files);
+        $xml = preg_replace('~<(salesopen|[a-z]+open)>0</\\1>~', '', file_get_contents($files[0]), -1, $removed);
+        $this->assertSame(5, $removed);
+        file_put_contents($files[0], $xml);
+
+        $newcourse = $this->getDataGenerator()->create_course(['summary' => '']);
+        $rc = new \restore_controller(
+            $backupid,
+            $newcourse->id,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            $USER->id,
+            \backup::TARGET_NEW_COURSE
+        );
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+        $old = $DB->get_record('confcheckin', ['course' => $newcourse->id], '*', MUST_EXIST);
+        foreach ($fields as $field) {
+            $this->assertEquals(1, $old->$field, $field);
+        }
+    }
+
+    /**
      * "Walk-ins earn the certificate" and a door ticket's note survive backup and restore.
      */
     public function test_walkincertificate_and_door_note_are_restored(): void {
