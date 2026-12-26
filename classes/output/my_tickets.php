@@ -79,8 +79,7 @@ class my_tickets {
             $offered = array_keys(array_filter([
                 'badge'       => $badgeticket && (int) $badgeticket->id === (int) $ticket->id,
                 'ticket'      => $gives('ticket'),
-                // No receipt for free/promo tickets -- Phase 4.3 decision, see badge.php.
-                'receipt'     => $ticket->origin === 'purchase' && $gives('receipt'),
+                'receipt'     => $gives('receipt'),
                 'certificate' => $attended && $cancertificate && $gives('certificate'),
             ]));
             $links = [];

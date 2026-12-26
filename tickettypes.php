@@ -508,9 +508,9 @@ echo $OUTPUT->heading(
     $editid ? get_string('edittickettype', 'confcheckin') : get_string('addtickettype', 'confcheckin'),
     $headinglevel + 1
 );
-$unrecorded = $edittickettype ? receipt_service::count_unrecorded((int) $edittickettype->id) : 0;
+$unrecorded = $edittickettype && $edittickettype->givesreceipt ? receipt_service::count_unrecorded((int) $edittickettype->id) : 0;
 if ($unrecorded) {
-    // Bought before amounts were stored: these receipts still follow the price below.
+    // Not bought here, or before amounts were stored: these receipts follow the price below.
     echo $OUTPUT->notification(get_string('unrecordedamounts', 'confcheckin', $unrecorded), 'warning');
 }
 $tickettypeform->display();

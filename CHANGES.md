@@ -7,6 +7,10 @@
 - **Less typing for promo codes.** A new code starts with the settings of the one you added last. Each code has a
   *Copy* button. Tick several codes, or all of them, to change their ticket type or expiry date together. Codes can
   now have any length; the minimum of 6 characters is gone.
+- **The ticket type decides who gets a receipt.** If a type's *Receipt* switch is on, everyone with that ticket can get
+  a receipt, also for automatic, free, promo code, door and sponsors' tickets. It prints the amount paid here, or
+  else the ticket type's price. **After the upgrade, switch *Receipt* off on *Manage ticket types* for the types that
+  should not give one.**
 - **Your tickets on the activity page.** People see their tickets and downloads right under their QR code, also for
   ticket types that are hidden.
 - **Open or closed.** New switches in the activity settings: one closes ticket sales (buying, free tickets and promo

@@ -809,9 +809,9 @@ class ticket_service {
 
     /**
      * The tickets one bulk download (badges.php) puts in its ZIP: one badge ticket per
-     * holder for badges, purchased tickets only for receipts (a free or promo ticket has
-     * nothing to receipt), one ticket per person who attended for certificates, every ticket for
-     * tickets; in separate groups, only holders the viewer can reach.
+     * holder for badges, one ticket per person who attended for certificates, every ticket for
+     * tickets and receipts, each from the ticket types that give the document; in separate groups,
+     * only holders the viewer can reach.
      *
      * @param \stdClass $confcheckin The confcheckin record
      * @param string $type badge, ticket, receipt or certificate
@@ -828,15 +828,10 @@ class ticket_service {
             // holding Conference and Banquet tickets gets one badge, carrying the Banquet
             // marker through its placeholder -- see get_badge_ticket().
             $tickets = self::get_badge_tickets((int) $confcheckin->id);
-        } else if ($type === 'receipt') {
-            // No receipt for free/promo tickets -- Phase 4.3 decision, see badge.php.
-            $gives = array_flip(documents::type_ids((int) $confcheckin->id, 'receipt'));
-            $tickets = array_filter(
-                $tickets,
-                static fn (\stdClass $ticket): bool => $ticket->origin === 'purchase' && isset($gives[(int) $ticket->tickettypeid])
-            );
-        } else if ($type === 'ticket') {
-            $gives = array_flip(documents::type_ids((int) $confcheckin->id, 'ticket'));
+        } else if ($type === 'ticket' || $type === 'receipt') {
+            // Every ticket whose type gives it, however it was got (owner, 2026-12-27: "they get the ticket,
+            // they get the receipt").
+            $gives = array_flip(documents::type_ids((int) $confcheckin->id, $type));
             $tickets = array_filter($tickets, static fn (\stdClass $ticket): bool => isset($gives[(int) $ticket->tickettypeid]));
         } else if ($type === 'certificate') {
             // One certificate per person who attended in person (checkpoints, 2026-12-15), on

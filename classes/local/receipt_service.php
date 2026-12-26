@@ -17,13 +17,13 @@
 namespace mod_confcheckin\local;
 
 /**
- * What a bought ticket cost: the amount its receipt prints.
+ * The amount a ticket's receipt prints. Whether there is a receipt is up to the ticket type (documents).
  *
- * It is stored on the ticket when the ticket is bought, from Moodle's own payment record, so a later
+ * It is stored on a ticket bought here when it is bought, from Moodle's own payment record, so a later
  * change of the ticket type's price does not change old receipts (owner, 2026-12-26). Someone with
  * mod/confcheckin:overridereceipt can correct it; the log keeps the old and the new amount. A ticket
- * with no stored amount (bought before 0.3.0 and not matched to a payment) prints the type's price of
- * today, as every ticket did before.
+ * with no stored amount (not bought here, or before 0.3.0 and not matched to a payment) prints the type's
+ * price of today.
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -100,7 +100,7 @@ class receipt_service {
     }
 
     /**
-     * The bought ticket whose amount someone may correct: of this activity, and held by someone in
+     * The ticket whose receipt amount someone may correct: of this activity, of a type that gives receipts, and held by someone in
      * their groups. The caller has checked mod/confcheckin:overridereceipt in the activity.
      *
      * @param \stdClass $confcheckin The activity
@@ -143,7 +143,7 @@ class receipt_service {
     }
 
     /**
-     * Corrects the amount on a bought ticket's receipt, and logs the change. The caller has checked
+     * Corrects the amount on a ticket's receipt, and logs the change. The caller has checked
      * mod/confcheckin:overridereceipt and that the viewer can reach the ticket.
      *
      * @param \stdClass $ticket The confcheckin_ticket record, of this activity
@@ -151,14 +151,11 @@ class receipt_service {
      * @param string $amount As typed
      * @param string $currency Currency code
      * @return void
-     * @throws \moodle_exception for a ticket that was not bought, or an amount that cannot be stored
+     * @throws \moodle_exception for an amount that cannot be stored
      */
     public static function override(\stdClass $ticket, \context_module $context, string $amount, string $currency): void {
         global $DB;
 
-        if ($ticket->origin !== 'purchase') {
-            throw new \moodle_exception('error:noreceiptforfree', 'confcheckin');
-        }
         $errors = self::amount_errors($amount, $currency);
         if ($errors) {
             throw new \moodle_exception('error:receiptamount', 'confcheckin', '', implode(' ', $errors));
@@ -187,7 +184,7 @@ class receipt_service {
     }
 
     /**
-     * How many bought tickets of a type have no stored amount: their receipts change with its price.
+     * How many tickets of a type have no stored amount: their receipts change with its price.
      *
      * @param int $tickettypeid The ticket type id
      * @return int
@@ -197,8 +194,8 @@ class receipt_service {
 
         return $DB->count_records_select(
             'confcheckin_ticket',
-            'tickettypeid = :tickettypeid AND origin = :origin AND paidamount IS NULL',
-            ['tickettypeid' => $tickettypeid, 'origin' => 'purchase']
+            'tickettypeid = :tickettypeid AND paidamount IS NULL',
+            ['tickettypeid' => $tickettypeid]
         );
     }
 }

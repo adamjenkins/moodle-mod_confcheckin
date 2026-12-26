@@ -93,18 +93,16 @@ final class receipt_service_test extends advanced_testcase {
     }
 
     /**
-     * A ticket nobody paid for has no receipt to correct, and an amount that is none is refused.
+     * An amount that is none is refused.
      */
     public function test_override_refuses(): void {
         global $DB;
 
         $this->resetAfterTest();
         $this->setAdminUser();
-        [, , $free, $freecontext] = $this->create_ticket('free');
         [, , $bought, $context] = $this->create_ticket('purchase');
 
         $calls = [
-            'error:noreceiptforfree' => [[$free, $freecontext, '100', 'JPY']],
             'error:receiptamount'    => [
                 [$bought, $context, '-1', 'JPY'], [$bought, $context, 'abc', 'JPY'], [$bought, $context, '', 'JPY'],
                 [$bought, $context, '1.5', 'JPY'], [$bought, $context, '5', 'ZZZ'], [$bought, $context, '1e300', 'USD'],
@@ -208,5 +206,51 @@ final class receipt_service_test extends advanced_testcase {
         );
         $this->assertSame('-', $rows[3]['amount']);
         $this->assertStringContainsString('Theo &amp;amp; Co', $rows[1]['fullname']);
+    }
+
+    /**
+     * The ticket type's switch alone decides (owner, 2026-12-27: "If the receipt's enabled, everyone who has that
+     * ticket gets that receipt"): on the person's page, for the download, in the ZIP and on the amounts page.
+     */
+    public function test_every_holder_of_a_type_that_gives_receipts_has_one(): void {
+        global $DB, $PAGE;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        foreach (ticket_service::ORIGINS as $origin) {
+            [, $type, $ticket, $context] = $this->create_ticket($origin);
+            $userid = (int) $ticket->userid;
+            $confcheckin = $DB->get_record('confcheckin', ['id' => $ticket->confcheckin], '*', MUST_EXIST);
+            $cm = get_coursemodule_from_id('confcheckin', $context->instanceid, 0, false, MUST_EXIST);
+            $url = new \moodle_url('/mod/confcheckin/view.php', ['id' => $cm->id]);
+            $PAGE = new \moodle_page();
+            $PAGE->set_url($url);
+            $PAGE->set_context($context);
+            $page = function () use ($confcheckin, $cm, $context, $userid, $url): string {
+                ob_start();
+                \mod_confcheckin\output\my_tickets::display($confcheckin, $cm, $context, $userid, $url, 3);
+                return ob_get_clean();
+            };
+            $zip = fn(): array => array_keys(
+                ticket_service::get_download_tickets($confcheckin, 'receipt', $cm, (int) get_admin()->id)
+            );
+
+            $this->assertStringContainsString('type=receipt"', $page(), $origin);
+            instance_helper::require_ticket_download($cm, $context, $ticket, 'receipt', $userid);
+            $this->assertEquals([$ticket->id], $zip(), $origin);
+            $this->assertStringContainsString('5,000', receipt_service::cost_string($ticket, $type), $origin);
+            receipt_service::override($ticket, $context, '4500', 'JPY');
+            $this->assertSame('4500.00', $DB->get_field('confcheckin_ticket', 'paidamount', ['id' => $ticket->id]), $origin);
+
+            documents::set((int) $confcheckin->id, (int) $type->id, 'receipt', false);
+            $this->assertStringNotContainsString('type=receipt"', $page(), $origin);
+            $this->assertSame([], $zip(), $origin);
+            try {
+                instance_helper::require_ticket_download($cm, $context, $ticket, 'receipt', $userid);
+                $this->fail('Accepted: ' . $origin);
+            } catch (\moodle_exception $e) {
+                $this->assertSame('error:documentnotgiven', $e->errorcode);
+            }
+        }
     }
 }

@@ -19,7 +19,7 @@ namespace mod_confcheckin\table;
 use mod_confcheckin\local\receipt_service;
 
 /**
- * The receipt amounts table (receiptamounts.php): every bought ticket, sortable by holder (first or
+ * The receipt amounts table (receiptamounts.php): every ticket whose type gives receipts, sortable by holder (first or
  * last name), ticket type, purchase time, amount and where the amount comes from; the edit link is not.
  *
  * @package    mod_confcheckin
@@ -44,7 +44,7 @@ class receiptamounts_table extends array_table {
     }
 
     /**
-     * Adds one bought ticket's row.
+     * Adds one ticket's row.
      *
      * @param \stdClass $ticket The confcheckin_ticket record
      * @param \stdClass|null $tickettype Its ticket type, null if the type was deleted

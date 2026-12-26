@@ -676,7 +676,7 @@ final class restore_confcheckin_test extends \restore_date_testcase {
     }
 
     /**
-     * A bought ticket keeps the amount paid, and that it was corrected by hand, but not the payment's
+     * A ticket keeps the amount on its receipt, and that it was corrected by hand, but not the payment's
      * number, which means nothing in the copy; an amount no form would accept is left out.
      */
     public function test_amount_paid_survives_restore(): void {
@@ -687,12 +687,14 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $typeid = (int) $generator->create_tickettype(['confcheckin' => $confcheckin->id, 'name' => 'Full'])->id;
         $rows = [
             'purchase'  => ['paidamount' => '5000.00', 'paidcurrency' => 'JPY', 'paidmanual' => 1, 'paymentid' => 12],
+            'grant'     => ['paidamount' => '8000.00', 'paidcurrency' => 'JPY', 'paidmanual' => 1],
             'badamount' => ['paidamount' => '<b>1</b>', 'paidcurrency' => 'JPY'],
             'badmoney'  => ['paidamount' => '5', 'paidcurrency' => 'ZZZ'],
         ];
         foreach ($rows as $lastname => $fields) {
             $user = $this->getDataGenerator()->create_and_enrol($course, 'student', ['lastname' => $lastname]);
-            $ticket = $generator->create_ticket(['tickettypeid' => $typeid, 'userid' => $user->id, 'origin' => 'purchase']);
+            $origin = $lastname === 'grant' ? 'grant' : 'purchase';
+            $ticket = $generator->create_ticket(['tickettypeid' => $typeid, 'userid' => $user->id, 'origin' => $origin]);
             $DB->update_record('confcheckin_ticket', (object) (['id' => $ticket->id] + $fields));
         }
 
@@ -711,13 +713,14 @@ final class restore_confcheckin_test extends \restore_date_testcase {
             $restored[$name]->paymentid,
         ];
         $this->assertSame(['5000.00', 'JPY', 1, null], $values('purchase'));
+        $this->assertSame(['8000.00', 'JPY', 1, null], $values('grant'));
         $this->assertSame([null, null, 0, null], $values('badamount'));
         $this->assertSame([null, null, 0, null], $values('badmoney'));
     }
 
     /**
      * A ticket's origin is printed, so only the ones the plugin writes are restored (security review,
-     * 2026-12-26). Any other becomes free, which gives no receipt.
+     * 2026-12-26). Any other becomes free.
      */
     public function test_restore_checks_ticket_origin(): void {
         global $DB;

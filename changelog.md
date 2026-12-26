@@ -19,6 +19,10 @@ No reported issues or pull requests went into these changes.
 
 ### Changed
 
+- Everyone who holds a ticket of a type that gives receipts can get the receipt, however they got the ticket: bought,
+  automatic, free, with a promo code, at the door or from a sponsor. Before, only tickets bought in the activity had
+  one. The receipt prints the amount stored for the ticket (bought here, or corrected by hand on *Receipt amounts*),
+  otherwise the ticket type's price. Switch *Receipt* off on *Manage ticket types* for a type that should give none.
 - A promo code can have any length; the minimum of 6 characters is gone. Ten wrong codes still lock a person out of
   promo codes for 15 minutes.
 - *Print all badges (one PDF)*, by first and by last name, is the cut size without crop marks for a template with a

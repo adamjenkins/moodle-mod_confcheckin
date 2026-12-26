@@ -45,7 +45,7 @@
  * applies, plus each ticket type's marker image (file area 'marker', itemid = the
  * ticket type id, instance configuration like the type itself). Template content
  * keeps its images inside its own HTML (template_service.php) -- no file area to annotate either.
- * A bought ticket carries the amount paid, not its payment id: payments are not in a backup.
+ * A paid ticket carries the amount paid, not its payment id: payments are not in a backup.
  */
 class backup_confcheckin_activity_structure_step extends backup_activity_structure_step {
     /**

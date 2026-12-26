@@ -28,9 +28,8 @@
  * links an organiser might follow from elsewhere, and defence-in-depth alongside
  * the bulk ZIP in badges.php); the check-in requirement for a certificate still
  * applies to an organiser's download too, since a certificate has no meaning
- * before a check-in exists. No receipt is generated for a free/promo-origin
- * ticket -- matches Phase 4.3's "no receipt generated for free tickets" decision
- * (nothing was ever paid, so there is nothing to receipt).
+ * before a check-in exists. A receipt goes to every holder of
+ * a ticket type that gives receipts, however they got the ticket (owner, 2026-12-27).
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>

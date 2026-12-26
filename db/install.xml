@@ -50,7 +50,7 @@
         <FIELD NAME="issuable" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="0: the organiser has stopped issuing tickets of this type, whatever its dates"/>
         <FIELD NAME="givesbadge" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder can get a badge from this ticket"/>
         <FIELD NAME="givesticket" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder can get the ticket PDF"/>
-        <FIELD NAME="givesreceipt" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder who bought the ticket can get its receipt"/>
+        <FIELD NAME="givesreceipt" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder can get a receipt, however they got the ticket"/>
         <FIELD NAME="givescertificate" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder can get the certificate of attendance once checked in to the conference"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>

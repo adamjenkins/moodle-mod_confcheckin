@@ -316,7 +316,7 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $data->grantedby = empty($data->grantedby) ? null : ($this->get_mappingid('user', $data->grantedby) ?: null);
         // The door note as the scanner's web service cleans it: plain text, up to 255 characters.
         $data->note = self::clean_line($data->note ?? '') ?: null;
-        // The origin is printed and decides who gets a receipt: only the ones the plugin writes.
+        // The origin is printed: only the ones the plugin writes.
         if (!in_array($data->origin ?? '', \mod_confcheckin\local\ticket_service::ORIGINS, true)) {
             $data->origin = 'free';
         }
@@ -326,7 +326,7 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $data->paidmanual = empty($data->paidmanual) ? 0 : 1;
         $amount = (string) ($data->paidamount ?? '');
         $currency = (string) ($data->paidcurrency ?? '');
-        if ($data->origin === 'purchase' && !\mod_confcheckin\local\receipt_service::amount_errors($amount, $currency)) {
+        if (!\mod_confcheckin\local\receipt_service::amount_errors($amount, $currency)) {
             $data->paidamount = \mod_confcheckin\local\receipt_service::format_amount((float) confcheckin_parse_price($amount));
         } else {
             $data->paidamount = null;

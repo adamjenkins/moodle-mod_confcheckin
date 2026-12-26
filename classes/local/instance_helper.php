@@ -180,8 +180,8 @@ class instance_helper {
      * their own badge, ticket and receipt; a certificate also needs
      * mod/confcheckin:viewowncertificate. Anyone else needs
      * mod/confcheckin:downloadbadges and, in separate groups, a holder they can reach
-     * (can_access_holder()). A certificate needs a recorded check-in, a receipt a purchased
-     * ticket, and every document a ticket type that gives it, whoever asks. While the organiser
+     * (can_access_holder()). A certificate needs a recorded check-in, and
+     * every document a ticket type that gives it, whoever asks and however the ticket was got. While the organiser
      * has closed a document (documents::is_open()), only mod/confcheckin:downloadbadges gets it.
      *
      * @param \cm_info|\stdClass $cm The activity's course module
@@ -218,10 +218,6 @@ class instance_helper {
         // same error as a ticket of another activity, so it reveals nothing.
         if (!$isowner && !self::can_access_holder($cm, $context, (int) $ticket->userid, $viewerid)) {
             throw new \moodle_exception('error:invalidticket', 'confcheckin');
-        }
-
-        if ($type === 'receipt' && $ticket->origin !== 'purchase') {
-            throw new \moodle_exception('error:noreceiptforfree', 'confcheckin');
         }
 
         // The badge is the person's, from whichever of their tickets gives one.

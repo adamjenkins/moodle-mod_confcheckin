@@ -29,13 +29,13 @@ Feature: The amounts on receipts
     And the following "mod_confcheckin > tickets" exist:
       | tickettype | user | origin   |
       | Attendee   | ann  | purchase |
-      | Attendee   | bob  | free     |
+      | Attendee   | bob  | grant    |
 
   Scenario: A manager corrects the amount on a receipt
     Given I am on the "cc1" "Activity" page logged in as "manager1"
     When I follow "Receipt amounts"
-    Then I should see "Not recorded" in the "Ann Cole" "table_row"
-    And I should not see "Bob Abe"
+    Then I should see "The ticket type's price now" in the "Ann Cole" "table_row"
+    And I should see "5,000" in the "Bob Abe" "table_row"
     And I click on "Correct the amount on the receipt of Ann Cole" "link" in the "Ann Cole" "table_row"
     And I set the field "Amount on the receipt" to "12.5"
     And I press "Save changes"
@@ -51,4 +51,4 @@ Feature: The amounts on receipts
     And I should not see "Receipt amounts"
     When I follow "Manage ticket types"
     And I click on "Edit" "link" in the "Attendee" "table_row"
-    Then I should see "Bought tickets of this type with no recorded amount: 1."
+    Then I should see "Tickets of this type with no amount of their own: 2."
