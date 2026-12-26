@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-27
+
+No reported issues or pull requests went into these changes.
+
 ### Added
 
 - *Open or closed* in the activity settings: one switch for ticket sales (buying, free tickets and promo codes) and

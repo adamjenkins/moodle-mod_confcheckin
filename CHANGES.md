@@ -1,35 +1,21 @@
 # Changes
 
-## v0.4.0
+## v0.4.1
 
-- **Choose what each ticket type gives.** Four new switches on *Manage ticket types* say whether a type gives a
-  badge, a ticket, a receipt and a certificate. A dinner ticket can give a receipt, but no badge and no
-  certificate. All switches start on, so nothing changes until you flip one.
-- **One conference ticket per person.** Switch on *Conference ticket* for the types that are for attending the
-  conference. A person can then hold only one of them, whichever way they get it. Extras such as a banquet are not
-  limited. A refused promo code is not used up, and a purchase is refused before the payment. People whose automatic
-  ticket was held back are listed on *Manage ticket types*.
-- **Only conference tickets check in to the conference.** A checkpoint that counts for attendance and takes "any
-  ticket" then takes only conference tickets. Give the banquet its own checkpoint.
-- **After the upgrade, mark your conference ticket types.** None is marked at first, and until you mark one,
-  everything works as before.
-- **Automatic tickets from several groups.** Auto-grant now takes any number of course groups, or any number of
-  enrolment methods. A person in more than one of them still gets one ticket.
-- **Stop issuing a ticket type at once.** The new *Can be issued* switch stops every way to get a ticket, even
-  between the type's dates, while the type stays on the purchase page. *Visible* still decides whether it is listed.
-- **Tickets issued out of how many.** *Manage ticket types* shows the number issued for every type, such as 23 / 50,
-  or 23 / ∞ for a type without a limit.
-- **Promo code report.** Each promo code can carry the name of a sponsor or company. The new report shows who
-  redeemed which code, for which ticket and sponsor, with filters and a download.
-- **Tickets and check-in report.** The check-in report has a new name and now sits right under *Manage ticket
-  types*. It counts the tickets of each type and how people got them, shows each person's tickets, and can be
-  filtered by ticket type (or no ticket), by how the ticket was obtained and by check-in. It can be downloaded. Its
-  *Check in* button appears only for people with a conference ticket, and organisers can revoke a ticket there.
-- On *Your tickets*, each ticket shows its own check-in: a dinner ticket is checked in at the dinner.
-- Saving a ticket type with auto-grant no longer ends in an error when there are more people than places. A message
-  says how many people did not get a ticket.
-- A paid ticket is no longer lost when its type adds people to a group whose automatic ticket is sold out.
-- Editing a ticket type no longer drops an auto-grant enrolment method that is disabled at the time.
-- The activity's description no longer appears on the management pages, only on the activity's own page.
+- **Promo codes can be edited.** Saving a changed promo code was refused with "That code is already in use for this
+  activity". Now you can correct its ticket type, sponsor, uses and expiry date.
+- **Less typing for promo codes.** A new code starts with the settings of the one you added last. Each code has a
+  *Copy* button. Tick several codes, or all of them, to change their ticket type or expiry date together. Codes can
+  now have any length; the minimum of 6 characters is gone.
+- **Your tickets on the activity page.** People see their tickets and downloads right under their QR code, also for
+  ticket types that are hidden.
+- **Open or closed.** New switches in the activity settings: one closes ticket sales (buying, free tickets and promo
+  codes), and one each closes badges, tickets, receipts and certificates to their holders. Automatic, door and
+  sponsors' tickets are still issued, and organisers can always download. Everything is open after the upgrade.
+- **Badges fit one page.** A long name is made smaller to stay on one line, and a badge with too much text, such as
+  many presentations, gets smaller text instead of a second page. If one still does not fit, a page names the person
+  and the other badges download without it. For other template text, use the class `confcheckin-oneline`.
+- **Crop marks only on blank badge stock.** *Print all badges (one PDF)* now comes at the cut size, without crop
+  marks.
 
 See `changelog.md` for the full development history.

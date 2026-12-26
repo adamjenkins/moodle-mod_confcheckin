@@ -16,6 +16,9 @@ description: |
   - **Getting a ticket:** paid tickets through Moodle's own payment system
     (`core_payment`) and the site's gateway; free types, promo codes and
     auto-grants issue a ticket straight away.
+  - **Open or closed:** one switch stops buying, free tickets and promo codes in
+    the whole activity, and one each closes the download of badges, tickets,
+    receipts and certificates.
   - **PDFs:** organiser-edited badge, ticket, receipt and certificate
     templates with placeholders and the holder's QR code (one per person, the
     same on all their tickets), rendered with a bundled Japanese-capable font.
