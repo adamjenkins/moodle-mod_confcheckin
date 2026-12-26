@@ -55,7 +55,7 @@ screenshots:
   - path: .camp/screenshots/04-scan-checkin.png
     caption: 'The camera scanner reading a badge''s QR code and recording the check-in.'
   - path: .camp/screenshots/05-checkin-report.png
-    caption: 'The tickets and check-in report: every participant''s ticket and check-in status, with manual check-in and remove buttons.'
+    caption: 'Tickets and check-in report: every participant''s ticket and check-in status, with manual check-in and remove buttons.'
   - path: .camp/screenshots/06-ticket-types.png
     caption: 'Ticket types: price, capacity used, limit per user, presenter-only and a visibility switch (Volunteer is hidden).'
   - path: .camp/screenshots/07-templates.png
