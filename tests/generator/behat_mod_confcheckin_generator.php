@@ -61,6 +61,12 @@ class behat_mod_confcheckin_generator extends behat_generator_base {
                 'required' => ['sponsor', 'user'],
                 'switchids' => ['sponsor' => 'sponsorid', 'user' => 'userid'],
             ],
+            'picture templates' => [
+                'singular' => 'picture template',
+                'datagenerator' => 'picture_template',
+                'required' => ['confcheckin', 'templatetype'],
+                'switchids' => ['confcheckin' => 'confcheckin'],
+            ],
             'scans' => [
                 'singular' => 'scan',
                 'datagenerator' => 'scan',

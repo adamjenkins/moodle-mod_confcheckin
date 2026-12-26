@@ -1,0 +1,129 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_confcheckin\external;
+
+use core_external\external_api;
+use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
+use core_external\external_single_structure;
+use core_external\external_value;
+use mod_confcheckin\local\marker;
+use mod_confcheckin\local\placeholder;
+
+/**
+ * Web service: an activity's ticket types, for reading only.
+ *
+ * @package    mod_confcheckin
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class get_tickettypes extends external_api {
+    /** @var string[] Whole-number columns returned as they are. */
+    private const NUMBERS = ['sortorder', 'soldcount'];
+
+    /** @var string[] Columns that are empty when they set no limit or link. */
+    private const OPTIONAL = [
+        'capacity', 'maxperuser', 'validfrom', 'validto', 'groupid', 'enrolid', 'eligibilitygroupid', 'eligibilityenrolid',
+        'addtogroupid',
+    ];
+
+    /**
+     * Returns description of method parameters.
+     *
+     * @return external_function_parameters
+     */
+    public static function execute_parameters(): external_function_parameters {
+        return new external_function_parameters([
+            'cmid' => new external_value(PARAM_INT, 'The confcheckin course-module id'),
+        ]);
+    }
+
+    /**
+     * Reads the ticket types, in display order.
+     *
+     * @param int $cmid The confcheckin course-module id
+     * @return array[]
+     */
+    public static function execute(int $cmid): array {
+        global $DB;
+
+        $params = self::validate_parameters(self::execute_parameters(), ['cmid' => $cmid]);
+
+        $cm = get_coursemodule_from_id('confcheckin', $params['cmid'], 0, false, MUST_EXIST);
+        $context = \context_module::instance($cm->id);
+        self::validate_context($context);
+        require_capability('mod/confcheckin:managetickettypes', $context);
+
+        $result = [];
+        $types = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $cm->instance], 'sortorder ASC, id ASC');
+        foreach ($types as $type) {
+            $row = [
+                'id'             => (int) $type->id,
+                'name'           => \core_external\util::format_string($type->name, $context),
+                'price'          => (string) $type->price,
+                'currency'       => $type->currency,
+                'visible'        => (bool) $type->visible,
+                'presenteronly'  => (bool) $type->presenteronly,
+                'markertext'     => (string) $type->markertext,
+                'hasmarkerimage' => (bool) marker::get_image_file($context, (int) $type->id),
+                'placeholder'    => placeholder::wrap(marker::placeholder_name((int) $type->id)),
+            ];
+            foreach (self::NUMBERS as $field) {
+                $row[$field] = (int) $type->$field;
+            }
+            foreach (self::OPTIONAL as $field) {
+                $row[$field] = empty($type->$field) ? null : (int) $type->$field;
+            }
+            $result[] = $row;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Returns description of method result value.
+     *
+     * @return external_multiple_structure
+     */
+    public static function execute_returns(): external_multiple_structure {
+        $optional = static fn (string $text): external_value
+            => new external_value(PARAM_INT, $text, VALUE_REQUIRED, null, NULL_ALLOWED);
+
+        return new external_multiple_structure(new external_single_structure([
+            'id'                 => new external_value(PARAM_INT, 'The ticket type id'),
+            'name'               => new external_value(PARAM_TEXT, 'Its name'),
+            'price'              => new external_value(PARAM_RAW, 'The price now, as a decimal number'),
+            'currency'           => new external_value(PARAM_ALPHA, 'The currency code'),
+            'visible'            => new external_value(PARAM_BOOL, 'Whether buyers see it'),
+            'presenteronly'      => new external_value(PARAM_BOOL, 'Whether only presenters may get it'),
+            'sortorder'          => new external_value(PARAM_INT, 'The display order'),
+            'soldcount'          => new external_value(PARAM_INT, 'How many tickets of it exist'),
+            'capacity'           => $optional('How many there can be; null for no limit'),
+            'maxperuser'         => $optional('How many one person can hold; null for no limit'),
+            'validfrom'          => $optional('Available from this time; null for no start'),
+            'validto'            => $optional('Available until this time; null for no end'),
+            'markertext'         => new external_value(PARAM_TEXT, 'The text of its badge marker, or empty'),
+            'hasmarkerimage'     => new external_value(PARAM_BOOL, 'Whether its badge marker has an image'),
+            'placeholder'        => new external_value(PARAM_RAW, 'What prints its badge marker in a template'),
+            'groupid'            => $optional('Given to the members of this group'),
+            'enrolid'            => $optional('Given to users of this enrolment method'),
+            'eligibilitygroupid' => $optional('Only members of this group may get it'),
+            'eligibilityenrolid' => $optional('Only users of this enrolment method may get it'),
+            'addtogroupid'       => $optional('Holders are added to this group'),
+        ]));
+    }
+}

@@ -33,6 +33,7 @@ class behat_mod_confcheckin extends behat_base {
      * Recognised page names are:
      * | Type         | Identifier meaning            | Description                          |
      * | Sponsor page | Activity idnumber or its name | Where sponsor staff give guest tickets |
+     * | Templates page | Activity idnumber or its name | Where the PDF templates are edited |
      *
      * @param string $type Which type of page this is, e.g. 'Sponsor page'
      * @param string $identifier The activity's idnumber or name
@@ -43,7 +44,30 @@ class behat_mod_confcheckin extends behat_base {
         $cm = $this->get_cm_by_activity_name('confcheckin', $identifier);
         return match (strtolower($type)) {
             'sponsor page' => new moodle_url('/mod/confcheckin/sponsor.php', ['id' => $cm->id]),
+            'templates page' => new moodle_url('/mod/confcheckin/templates.php', ['id' => $cm->id]),
             default => throw new Exception("Unrecognised confcheckin page type '{$type}'."),
         };
+    }
+
+    /**
+     * Checks that a saved template holds an embedded picture and no link to an uploaded file.
+     *
+     * @Then the :type template of :identifier should hold its picture
+     * @param string $type badge, ticket, receipt or certificate
+     * @param string $identifier The activity's idnumber or name
+     * @throws Exception if it does not
+     */
+    public function the_template_should_hold_its_picture(string $type, string $identifier): void {
+        global $DB;
+
+        $cm = $this->get_cm_by_activity_name('confcheckin', $identifier);
+        $content = (string) $DB->get_field(
+            'confcheckin_template',
+            'content',
+            ['confcheckin' => $cm->instance, 'templatetype' => $type]
+        );
+        if (strpos($content, 'src="data:image/png;base64,') === false || strpos($content, 'draftfile.php') !== false) {
+            throw new Exception('The template does not hold its picture: ' . shorten_text($content, 500));
+        }
     }
 }

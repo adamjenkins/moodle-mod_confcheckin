@@ -383,9 +383,11 @@ class marker {
      *
      * @param \stdClass $confcheckin The confcheckin instance record
      * @param int $userid The badge holder
+     * @param int[]|null $heldtypeids The ticket types to show as held, for a made-up holder; null to
+     *     read the holder's tickets
      * @return array<string, string> Placeholder name => HTML
      */
-    public static function build_placeholders(\stdClass $confcheckin, int $userid): array {
+    public static function build_placeholders(\stdClass $confcheckin, int $userid, ?array $heldtypeids = null): array {
         global $DB;
 
         $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id], 'sortorder ASC, id ASC');
@@ -393,7 +395,7 @@ class marker {
             return [];
         }
 
-        $held = array_flip(array_map('intval', $DB->get_fieldset_select(
+        $held = array_flip($heldtypeids ?? array_map('intval', $DB->get_fieldset_select(
             'confcheckin_ticket',
             'DISTINCT tickettypeid',
             'confcheckin = :confcheckin AND userid = :userid',

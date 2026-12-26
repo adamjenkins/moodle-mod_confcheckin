@@ -188,6 +188,8 @@ class placeholder {
      * @param \stdClass $user The ticket holder's user record
      * @param string $templatetype One of \mod_confcheckin\local\pdf_generator::VALID_TYPES,
      *        used only to look up this template type's own presentationinfoformat
+     * @param string|null $presentationinfoformat The talk format to use instead of the saved one (a
+     *        preview); blank means the built-in format
      * @return array Placeholder name => replacement HTML
      */
     public static function build_context(
@@ -195,7 +197,8 @@ class placeholder {
         \stdClass $tickettype,
         \stdClass $ticket,
         \stdClass $user,
-        string $templatetype
+        string $templatetype,
+        ?string $presentationinfoformat = null
     ): array {
         $course = get_course((int) $confcheckin->course);
 
@@ -243,7 +246,7 @@ class placeholder {
         // just before rendering -- avoids an unnecessary confcheckin_template
         // query for every plain attendee.
         $context['presentationinfo'] = $submissions
-            ? self::render_presentationinfo($submissions, (int) $confcheckin->id, $templatetype)
+            ? self::render_presentationinfo($submissions, (int) $confcheckin->id, $templatetype, $presentationinfoformat)
             : '';
         // The [[ifpresenter]] block's switch (render() never prints it: it removes every
         // [[ifpresenter]] tag before substituting placeholders).
@@ -256,6 +259,81 @@ class placeholder {
         $context += marker::build_placeholders($confcheckin, (int) $user->id);
 
         return $context;
+    }
+
+    /**
+     * A context like build_context()'s for a made-up holder with two talks, for previewing a template
+     * without showing anyone's details. Its QR code is no one's pass.
+     *
+     * @param \stdClass $confcheckin The confcheckin instance record
+     * @param string $templatetype One of pdf_generator::VALID_TYPES
+     * @param string|null $presentationinfoformat As in build_context()
+     * @param \stdClass[] $tickettypes Ticket types of this activity the holder holds, the first being
+     *        the ticket's own; none for the activity's first
+     * @return array Placeholder name => replacement HTML
+     */
+    public static function sample_context(
+        \stdClass $confcheckin,
+        string $templatetype,
+        ?string $presentationinfoformat = null,
+        array $tickettypes = []
+    ): array {
+        global $DB;
+
+        $tickettypes = array_values($tickettypes ?: $DB->get_records(
+            'confcheckin_tickettype',
+            ['confcheckin' => $confcheckin->id],
+            'sortorder ASC, id ASC',
+            '*',
+            0,
+            1
+        ));
+        $tickettype = $tickettypes[0]
+            ?? (object) ['id' => 0, 'name' => get_string('sample:tickettype', 'confcheckin'), 'price' => 0, 'currency' => 'JPY'];
+
+        $user = (object) (array_fill_keys(\core_user\fields::get_name_fields(), '') + ['id' => 0]);
+        foreach (['firstname', 'lastname', 'institution', 'department'] as $field) {
+            $user->$field = get_string('sample:' . $field, 'confcheckin');
+        }
+        $user->email = 'sample@example.com';
+        $ticket = (object) ['userid' => 0, 'origin' => 'purchase', 'qrtoken' => str_repeat('0', 64), 'timecreated' => time()];
+
+        $context = self::build_context($confcheckin, $tickettype, $ticket, $user, $templatetype);
+        $context['ticketid'] = '0';
+        $context['ifpresenter'] = '1';
+        $context['submissiontitle'] = self::attribute_safe_text(get_string('sample:talk', 'confcheckin', 1));
+        $context['track'] = self::attribute_safe_text(get_string('sample:track', 'confcheckin'));
+
+        $format = $presentationinfoformat ?? self::get_presentationinfo_format((int) $confcheckin->id, $templatetype);
+        $format = trim($format) === '' ? self::DEFAULT_PRESENTATIONINFO_FORMAT : $format;
+        $start = usergetmidnight(time(), self::site_timezone()) + 10 * HOURSECS;
+        $talks = [];
+        foreach ([1, 2] as $number) {
+            $talks[] = strtr($format, [
+                '{title}' => self::attribute_safe_text(get_string('sample:talk', 'confcheckin', $number)),
+                '{track}' => $context['track'],
+            ] + self::schedule_tokens([
+                'starttime' => $start + $number * HOURSECS,
+                'endtime'   => $start + $number * HOURSECS + 30 * MINSECS,
+                'room'      => get_string('sample:room', 'confcheckin', $number),
+            ]));
+        }
+        $context['presentationinfo'] = implode('<br>', $talks);
+
+        $held = array_map(static fn (\stdClass $type): int => (int) $type->id, $tickettypes);
+        return marker::build_placeholders($confcheckin, 0, $held) + $context;
+    }
+
+    /**
+     * The names of the placeholders a template uses, each once, conditional tags as "if" + name.
+     *
+     * @param string $content Template HTML
+     * @return string[]
+     */
+    public static function names_in(string $content): array {
+        $pattern = '/' . preg_quote(self::delimiter_start(), '/') . '\/?(\w+)' . preg_quote(self::delimiter_end(), '/') . '/';
+        preg_match_all($pattern, $content, $matches);
+        return array_values(array_unique($matches[1]));
     }
 
     /**
@@ -303,10 +381,17 @@ class placeholder {
      *        caller (build_context()) never calls this with an empty array
      * @param int $confcheckinid The confcheckin instance id
      * @param string $templatetype One of pdf_generator::VALID_TYPES
+     * @param string|null $format The format to use instead of the saved one; blank means the default
      * @return string The joined, rendered HTML
      */
-    private static function render_presentationinfo(array $submissions, int $confcheckinid, string $templatetype): string {
-        $format = self::get_presentationinfo_format($confcheckinid, $templatetype);
+    private static function render_presentationinfo(
+        array $submissions,
+        int $confcheckinid,
+        string $templatetype,
+        ?string $format = null
+    ): string {
+        $format ??= self::get_presentationinfo_format($confcheckinid, $templatetype);
+        $format = trim($format) === '' ? self::DEFAULT_PRESENTATIONINFO_FORMAT : $format;
 
         // Each talk's place in Conference scheduler, if any, and the list in start-time order:
         // scheduled talks first, earliest first; unscheduled ones after. Ties (unscheduled talks,

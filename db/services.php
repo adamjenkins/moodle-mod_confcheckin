@@ -74,4 +74,28 @@ $functions = [
         'ajax'         => true,
         'capabilities' => 'mod/confcheckin:managetickettypes',
     ],
+    'mod_confcheckin_get_templates' => [
+        'classname'    => 'mod_confcheckin\external\get_templates',
+        'description'  => 'Reads the badge, ticket, receipt and certificate templates of an activity.',
+        'type'         => 'read',
+        'capabilities' => 'mod/confcheckin:managetemplates',
+    ],
+    'mod_confcheckin_save_template' => [
+        'classname'    => 'mod_confcheckin\external\save_template',
+        'description'  => 'Saves one badge, ticket, receipt or certificate template, unless it changed since it was read.',
+        'type'         => 'write',
+        'capabilities' => 'mod/confcheckin:managetemplates',
+    ],
+    'mod_confcheckin_preview_template' => [
+        'classname'    => 'mod_confcheckin\external\preview_template',
+        'description'  => 'Makes the PDF of a template, saved or not, without saving anything.',
+        'type'         => 'read',
+        'capabilities' => 'mod/confcheckin:managetemplates',
+    ],
+    'mod_confcheckin_get_tickettypes' => [
+        'classname'    => 'mod_confcheckin\external\get_tickettypes',
+        'description'  => 'Reads the ticket types of an activity.',
+        'type'         => 'read',
+        'capabilities' => 'mod/confcheckin:managetickettypes',
+    ],
 ];

@@ -1,0 +1,43 @@
+{
+    "format": "mod_confcheckin_templates",
+    "formatversion": 1,
+    "delimiterstart": "[[",
+    "delimiterend": "]]",
+    "tickettypes": [
+        {
+            "id": 987654,
+            "name": "Reception",
+            "markertext": "Party"
+        }
+    ],
+    "templates": {
+        "badge": {
+            "content": "<div><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\" width=\"20mm\" height=\"10mm\" alt=\"\"></div><p>[[fullname]] [[ticket_symbol_987654]]</p>",
+            "presentationinfoformat": "<b>{title}</b>",
+            "pagesize": "hagaki",
+            "pagemargin": 0,
+            "bleed": 5
+        },
+        "ticket": {
+            "content": "<p>Imported ticket [[fullname]]</p>",
+            "presentationinfoformat": "",
+            "pagesize": "a4",
+            "pagemargin": 15,
+            "bleed": 0
+        },
+        "receipt": {
+            "content": "<p>Imported receipt [[cost]]</p>",
+            "presentationinfoformat": "",
+            "pagesize": "a4",
+            "pagemargin": 15,
+            "bleed": 0
+        },
+        "certificate": {
+            "content": "<p>Imported certificate [[fullname]]</p>",
+            "presentationinfoformat": "",
+            "pagesize": "a4",
+            "pagemargin": 15,
+            "bleed": 0
+        }
+    }
+}

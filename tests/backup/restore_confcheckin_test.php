@@ -676,6 +676,36 @@ final class restore_confcheckin_test extends \restore_date_testcase {
     }
 
     /**
+     * Table and cell sizes in mm, or in part per cents, come back as they were (bug, 2026-12-26:
+     * a restored badge lost its fixed-height areas, and its 9.09% margins became 9%).
+     */
+    public function test_template_sizes_survive_restore(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        $now = time();
+        $DB->insert_record('confcheckin_template', (object) [
+            'confcheckin'   => $confcheckin->id,
+            'templatetype'  => 'badge',
+            'content'       => '<table cellpadding="0" cellspacing="0" width="100%"><tr><td height="80.7mm" width="81.82%">'
+                . '<table width="50mm"><tr><td height="22mm" onclick="alert(1)">[[lastname]]</td></tr></table></td>'
+                . '<td width="9.09%"></td></tr></table>',
+            'contentformat' => FORMAT_HTML,
+            'timecreated'   => $now,
+            'timemodified'  => $now,
+        ]);
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $newconfcheckin = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
+        $content = $DB->get_field('confcheckin_template', 'content', ['confcheckin' => $newconfcheckin->id], MUST_EXIST);
+        foreach (['height="80.7mm"', 'width="81.82%"', 'width="50mm"', 'height="22mm"', 'width="9.09%"'] as $size) {
+            $this->assertStringContainsString($size, $content);
+        }
+        $this->assertStringNotContainsString('onclick', $content);
+    }
+
+    /**
      * An activity-level backup (not the whole course) carries the groups its ticket types
      * name, so the group auto-grant still works after restoring only the activity into
      * another course (bug, 2026-12-14: the MoodleMoot Japan 2027 registration activity,

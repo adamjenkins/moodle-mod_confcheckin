@@ -35,7 +35,7 @@ class pdf_generator {
     public const VALID_TYPES = ['badge', 'ticket', 'receipt', 'certificate'];
 
     /** @var string[] Image MIME types inline_images() lets through to TCPDF, as data: URIs. */
-    private const INLINE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif'];
+    public const INLINE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif'];
 
     /** @var int Largest remote template image inline_images() will fetch, in bytes. */
     private const MAX_REMOTE_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -299,10 +299,12 @@ class pdf_generator {
      *
      * @param \stdClass $confcheckin The confcheckin instance record
      * @param string $templatetype One of self::VALID_TYPES
+     * @param array|null $setup A page setup as get_page_setup() returns, for a template that is not
+     *     saved (a preview); null for the saved one
      * @return \pdf
      * @throws \coding_exception if $templatetype is not one of self::VALID_TYPES
      */
-    public static function new_document(\stdClass $confcheckin, string $templatetype): \pdf {
+    public static function new_document(\stdClass $confcheckin, string $templatetype, ?array $setup = null): \pdf {
         global $CFG;
 
         if (!in_array($templatetype, self::VALID_TYPES, true)) {
@@ -311,7 +313,7 @@ class pdf_generator {
 
         require_once($CFG->libdir . '/pdflib.php');
 
-        $setup = self::get_page_setup((int) $confcheckin->id, $templatetype);
+        $setup ??= self::get_page_setup((int) $confcheckin->id, $templatetype);
         $orientation = $setup['width'] > $setup['height'] ? 'L' : 'P';
         // With a bleed, every page is laid out once on the print shop's sheet: the trim size plus
         // the bleed and room for crop marks on every side. The template covers the trim plus the
@@ -378,6 +380,57 @@ class pdf_generator {
         $content = self::get_template_content((int) $confcheckin->id, $templatetype);
         $context = placeholder::build_context($confcheckin, $tickettype, $ticket, $user, $templatetype);
         self::write_page($pdf, $content, $context, false);
+    }
+
+    /**
+     * Builds the PDF of a template that need not be saved, for a real ticket or a made-up holder.
+     *
+     * @param \stdClass $confcheckin The confcheckin instance record
+     * @param string $templatetype One of self::VALID_TYPES
+     * @param array $template template_service::FIELDS, with page settings already checked
+     * @param array $context From placeholder::build_context() or placeholder::sample_context()
+     * @return \pdf At the trim size, like one ticket's PDF
+     */
+    public static function build_preview(
+        \stdClass $confcheckin,
+        string $templatetype,
+        array $template,
+        array $context
+    ): \pdf {
+        [$width, $height] = self::PAGE_SIZES[$template['pagesize']];
+        $pdf = self::new_document($confcheckin, $templatetype, [
+            'pagesize' => $template['pagesize'],
+            'width'    => $width,
+            'height'   => $height,
+            'margin'   => (int) $template['pagemargin'],
+            'bleed'    => (int) $template['bleed'],
+        ]);
+        self::write_page($pdf, $template['content'], $context, false);
+
+        return $pdf;
+    }
+
+    /**
+     * How many images of a template inline_images() would leave out whatever they hold: not an
+     * embedded PNG, JPEG or GIF, and not on a host images may come from. Nothing is fetched.
+     *
+     * @param string $html Template HTML
+     * @return int
+     */
+    public static function count_dropped_images(string $html): int {
+        $dropped = 0;
+        preg_match_all('/<img\b[^>]*>/i', $html, $tags);
+        foreach ($tags[0] as $tag) {
+            if (!preg_match('/\bsrc\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/i', $tag, $match)) {
+                continue;
+            }
+            $src = trim(html_entity_decode(($match[1] ?? '') . ($match[2] ?? '') . ($match[3] ?? ''), ENT_QUOTES | ENT_HTML5));
+            $embedded = preg_match('~^data:image/(png|jpe?g|gif);base64,~i', $src);
+            if (!$embedded && !(preg_match('~^https?://~i', $src) && self::is_allowed_image_host($src))) {
+                $dropped++;
+            }
+        }
+        return $dropped;
     }
 
     /**

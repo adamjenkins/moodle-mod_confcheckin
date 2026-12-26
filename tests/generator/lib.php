@@ -246,4 +246,31 @@ class mod_confcheckin_generator extends testing_module_generator {
         );
         return $DB->get_record('confcheckin_scan', ['id' => $result['scanid']], '*', MUST_EXIST);
     }
+
+    /**
+     * Saves a template with a picture inside it
+     * (Behat: "the following "mod_confcheckin > picture templates" exist").
+     *
+     * @param array|\stdClass $record confcheckin (instance id) and templatetype
+     * @return \stdClass The template record
+     */
+    public function create_picture_template($record): \stdClass {
+        global $DB;
+
+        $record = (array) $record;
+        $template = (object) [
+            'confcheckin'   => (int) $record['confcheckin'],
+            'templatetype'  => $record['templatetype'],
+            'content'       => '<div><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQV'
+                . 'R42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" width="20mm" height="10mm" alt=""></div><p>[[fullname]]</p>',
+            'contentformat' => FORMAT_HTML,
+            'pagesize'      => 'hagaki',
+            'pagemargin'    => 0,
+            'bleed'         => 0,
+            'timecreated'   => time(),
+            'timemodified'  => time(),
+        ];
+        $template->id = (int) $DB->insert_record('confcheckin_template', $template);
+        return $template;
+    }
 }

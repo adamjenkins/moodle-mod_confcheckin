@@ -138,6 +138,10 @@ final class sponsor_test extends advanced_testcase {
             'admit_walkin'      => fn() => admit_walkin::execute($cmid, $checkpointid, $f->token),
             'issue_door_ticket' => fn() => issue_door_ticket::execute($cmid, $checkpointid, $f->token, $f->guesttype),
             'toggle_visible'    => fn() => toggle_tickettype_visible::execute($cmid, $f->guesttype, false),
+            'get_templates'     => fn() => get_templates::execute($cmid),
+            'save_template'     => fn() => save_template::execute($cmid, 'badge', '<p>x</p>', '', 'hagaki', 0, 0, 'x'),
+            'preview_template'  => fn() => preview_template::execute($cmid, 'badge'),
+            'get_tickettypes'   => fn() => get_tickettypes::execute($cmid),
         ];
         $reached = [];
         foreach ($guards as $name => $call) {
@@ -158,6 +162,8 @@ final class sponsor_test extends advanced_testcase {
             'mod_confcheckin_record_checkin', 'mod_confcheckin_scan', 'mod_confcheckin_admit_walkin',
             'mod_confcheckin_issue_door_ticket', 'mod_confcheckin_toggle_tickettype_visible',
             'mod_confcheckin_sponsor_grant_ticket', 'mod_confcheckin_sponsor_undo_ticket',
+            'mod_confcheckin_get_templates', 'mod_confcheckin_save_template', 'mod_confcheckin_preview_template',
+            'mod_confcheckin_get_tickettypes',
         ], array_keys($functions));
 
         // The sponsor web services describe one person, never a list.

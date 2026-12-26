@@ -38,6 +38,8 @@ use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\marker;
 use mod_confcheckin\local\pdf_generator;
 use mod_confcheckin\local\placeholder;
+use mod_confcheckin\local\template_service;
+use mod_confcheckin\local\template_transfer;
 
 $id = required_param('id', PARAM_INT);
 $templatetype = optional_param('type', 'badge', PARAM_ALPHA);
@@ -51,6 +53,19 @@ require_login();
 
 if (!in_array($templatetype, pdf_generator::VALID_TYPES, true)) {
     throw new \moodle_exception('error:invalidtemplatetype', 'confcheckin');
+}
+
+if (optional_param('export', 0, PARAM_BOOL)) {
+    require_sesskey();
+    send_file(
+        template_transfer::export($confcheckin),
+        template_transfer::filename($confcheckin),
+        0,
+        0,
+        true,
+        true,
+        'application/json'
+    );
 }
 
 $pageurl = new moodle_url('/mod/confcheckin/templates.php', ['id' => $cm->id, 'type' => $templatetype]);
@@ -69,11 +84,13 @@ $pagesetup = pdf_generator::get_page_setup((int) $confcheckin->id, $templatetype
 
 $form = new template_form($pageurl, ['templatetype' => $templatetype, 'context' => $context]);
 
+$draftitemid = file_get_submitted_draft_itemid('content') ?: file_get_unused_draft_itemid();
 $form->set_data((object) [
     'templatetype'           => $templatetype,
     'content'                => [
         'text'   => $existing->content ?? pdf_generator::default_template($templatetype),
         'format' => $existing->contentformat ?? FORMAT_HTML,
+        'itemid' => $draftitemid,
     ],
     'presentationinfoformat' => $existing->presentationinfoformat ?? '',
     'pagesize'               => $pagesetup['pagesize'],
@@ -84,31 +101,18 @@ $form->set_data((object) [
 if ($form->is_cancelled()) {
     redirect(new moodle_url('/mod/confcheckin/view.php', ['id' => $cm->id]));
 } else if ($data = $form->get_data()) {
-    $now = time();
-    $record = (object) [
-        'confcheckin'            => $confcheckin->id,
-        'templatetype'           => $templatetype,
-        'content'                => $data->content['text'],
+    [$content, $refused] = template_service::embed_draft_images($data->content['text'], (int) $data->content['itemid']);
+    template_service::save((int) $confcheckin->id, $templatetype, [
+        'content'                => $content,
         'contentformat'          => $data->content['format'],
         'presentationinfoformat' => $data->presentationinfoformat,
         'pagesize'               => $data->pagesize,
-        'pagemargin'             => pdf_generator::clamp_margin($data->pagesize, (int) $data->pagemargin),
-        'bleed'                  => in_array((int) $data->bleed, pdf_generator::BLEEDS, true) ? (int) $data->bleed : 0,
-        'timemodified'           => $now,
-    ];
-
-    if ($existing) {
-        $record->id = $existing->id;
-        $DB->update_record('confcheckin_template', $record);
-    } else {
-        $record->timecreated = $now;
-        $DB->insert_record('confcheckin_template', $record);
+        'pagemargin'             => $data->pagemargin,
+        'bleed'                  => $data->bleed,
+    ]);
+    if ($refused) {
+        \core\notification::warning(get_string('templateimagesrefused', 'confcheckin', s(implode(', ', $refused))));
     }
-
-    // A save-then-render within the same request (e.g. a preview, or simply this
-    // request's own redirect target) must see the just-saved value, not a stale
-    // per-request cache entry -- see placeholder::get_presentationinfo_format()'s docblock.
-    placeholder::forget_presentationinfo_format($confcheckin->id, $templatetype);
 
     redirect($pageurl, get_string('templatesaved', 'confcheckin'), null, \core\output\notification::NOTIFY_SUCCESS);
 }
@@ -130,6 +134,16 @@ foreach (pdf_generator::VALID_TYPES as $type) {
     }
 }
 echo html_writer::tag('p', implode(' | ', $tablinks));
+
+echo html_writer::div(
+    $OUTPUT->single_button(new moodle_url($pageurl, ['export' => 1]), get_string('exporttemplates', 'confcheckin'))
+        . $OUTPUT->single_button(
+            new moodle_url('/mod/confcheckin/importtemplates.php', ['id' => $cm->id]),
+            get_string('importtemplates', 'confcheckin'),
+            'get'
+        ),
+    'd-flex flex-wrap gap-2 mb-3'
+);
 
 // Built from placeholder::wrap() rather than a fixed lang string, so this always
 // shows whichever delimiter pair is CURRENTLY configured (see settings.php).

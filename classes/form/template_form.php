@@ -51,7 +51,10 @@ class template_form extends \moodleform {
         $mform->setType('templatetype', PARAM_ALPHA);
 
         $editoroptions = [
-            'maxfiles'  => 0,
+            // Images are uploaded to the draft area and put into the template on save
+            // (template_service::embed_draft_images()). With no files allowed, TinyMCE cannot
+            // upload the images embedded in a template, and leaves "Save changes" disabled.
+            'maxfiles'  => EDITOR_UNLIMITED_FILES,
             'noclean'   => true,
             'context'   => $context,
             'subdirs'   => 0,
@@ -122,17 +125,10 @@ class template_form extends \moodleform {
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
 
-        $pagesize = (string) ($data['pagesize'] ?? '');
-        if (!isset(\mod_confcheckin\local\pdf_generator::PAGE_SIZES[$pagesize])) {
-            $errors['pagesize'] = get_string('required');
-            return $errors;
-        }
-        $max = \mod_confcheckin\local\pdf_generator::max_margin($pagesize);
-        $margin = $data['pagemargin'] ?? '';
-        if (!is_numeric($margin) || (int) $margin < 0 || (int) $margin > $max) {
-            $errors['pagemargin'] = get_string('error:pagemargin', 'confcheckin', $max);
-        }
-
-        return $errors;
+        return $errors + \mod_confcheckin\local\template_service::page_errors(
+            (string) ($data['pagesize'] ?? ''),
+            $data['pagemargin'] ?? '',
+            $data['bleed'] ?? 0
+        );
     }
 }
