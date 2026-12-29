@@ -216,7 +216,7 @@ final class autogrant_test extends advanced_testcase {
         documents::set($f->id, $student, 'issuable', false);
         $this->assertEquals(5000, service_provider::get_payable('tickettype', $student)->get_amount());
         $this->assertTrue(service_provider::deliver_order('tickettype', $student, 0, $f->ann));
-        $this->assertCount(2, conference_ticket::held($f->id, $f->ann)[$f->ann]);
+        $this->assertCount(2, array_merge(...ticket_category::held($f->id, $f->ann)[$f->ann]));
 
         // Paid and delivered: the next payment starts from the beginning. And bob never started one.
         $DB->delete_records('confcheckin_ticket', ['tickettypeid' => $student]);
@@ -300,16 +300,16 @@ final class autogrant_test extends advanced_testcase {
     }
 
     /**
-     * So does switching off that the ticket held is a conference ticket, or that the automatic one is.
+     * So does taking the ticket held, or the automatic one, out of the category.
      *
-     * @param string $which The type switched off
+     * @param string $which The type taken out
      */
     #[\PHPUnit\Framework\Attributes\TestWith(['guest'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['staff'])]
-    public function test_unmarking_a_type_gives_the_held_back_ticket(string $which): void {
+    public function test_taking_a_type_out_gives_the_held_back_ticket(string $which): void {
         $this->resetAfterTest();
         [$f, $types] = $this->create_held_back_fixture();
-        documents::set($f->id, $f->$which, 'conference', false);
+        ticket_category::set_type($f->id, $f->$which, 0);
         $this->assertEqualsCanonicalizing([$f->guest, $f->staff], $types());
     }
 

@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+### Added
+
+- *Manage ticket categories*: a category is what a ticket is for, such as the built-in *Conference* or your own
+  *Banquet*, and says how many of its tickets one person can have, whatever their types and however they get them. It
+  replaces the *Conference ticket* switch: the upgrade puts the types marked with it in *Conference*, one per person as
+  before. Automatic tickets held back by a limit are issued when the limit is raised or a ticket is revoked. New table
+  `confcheckin_category`, and `categoryid` in place of `isconference` in `confcheckin_tickettype`, kept in backups;
+  older backups still restore. `mod_confcheckin_get_tickettypes` also returns the category and its limit.
+- Each ticket type can have a *description*, and switches for what its card shows: the price (on at first), how many are
+  left (the last fifth stands out), and how many one person can have.
+
+### Changed
+
+- Everybody can buy or claim a ticket: teachers, non-editing teachers and managers as well as students. The upgrade gives
+  those roles `mod/confcheckin:purchase` on existing sites, also where it had been taken away. The limits per person apply
+  to everybody, administrators included.
+- *Manage ticket types* has a section per category, each with its limit.
+- The activity page now also sells and gives tickets: after the description come the QR code, your tickets, and *Buy or
+  claim a ticket*, by category. The separate ticket page stays. After paying, people return to the activity page.
+- The links for organisers on the activity page are a *Management* section with large buttons in four groups, marked as
+  shown only to the people who run the event.
+- Someone who has their ticket is told what it is good for and which others they do not need because of it, such as "You
+  already have your ticket for the conference. Your "Member" ticket gets you in. These tickets are for the same thing, so
+  you do not need them: Student.", as good news and before "Sold out". It said "Limit reached".
+  *Show my ticket* beside it scrolls up to the ticket in *Your tickets* and makes it flash. Thanks to the member of the
+  Moodle Association of Japan who reported it.
+- The scanner's instructions say that one QR code stands for the person, whichever badge or ticket it is on.
+- The report's filter for more than one conference ticket now finds people over any category's limit.
+
 ## [0.4.1] - 2026-12-27
 
 No reported issues or pull requests went into these changes.

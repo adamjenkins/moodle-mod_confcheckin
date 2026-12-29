@@ -30,8 +30,8 @@ require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 use mod_confcheckin\form\checkpoint_form;
 use mod_confcheckin\local\checkpoint_report;
 use mod_confcheckin\local\checkpoint_service;
-use mod_confcheckin\local\conference_ticket;
 use mod_confcheckin\local\instance_helper;
+use mod_confcheckin\local\ticket_category;
 use mod_confcheckin\table\checkpoints_table;
 
 $id = required_param('id', PARAM_INT);
@@ -122,7 +122,7 @@ $yes = get_string('yes');
 $no = get_string('no');
 foreach ($checkpoints as $checkpoint) {
     if (!empty($checkpoint->alltypes)) {
-        $conferenceonly = !empty($checkpoint->countsforattendance) && conference_ticket::type_ids((int) $confcheckin->id);
+        $conferenceonly = !empty($checkpoint->countsforattendance) && ticket_category::conference_type_ids((int) $confcheckin->id);
         $admits = get_string($conferenceonly ? 'checkpointconferencetypes' : 'checkpointalltypes', 'confcheckin');
     } else {
         $names = [];

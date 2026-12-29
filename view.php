@@ -32,6 +32,9 @@
 require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
+use mod_confcheckin\output\management_menu;
+use mod_confcheckin\output\ticket_shop;
+
 $id = required_param('id', PARAM_INT);
 
 [$course, $cm] = get_course_and_cm_from_cmid($id, 'confcheckin');
@@ -80,111 +83,18 @@ echo \mod_confcheckin\output\pass_card::html((int) $confcheckin->id, $USER);
 // And their tickets under it, those of hidden types too (owner, 2026-12-26).
 \mod_confcheckin\output\my_tickets::display($confcheckin, $cm, $context, (int) $USER->id, $pageurl, $headinglevel);
 
-$links = [];
-if (has_capability('mod/confcheckin:purchase', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/purchase.php', ['id' => $cm->id]),
-        get_string('purchaseticket', 'confcheckin')
-    );
-}
-if (has_capability('mod/confcheckin:managetickettypes', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/tickettypes.php', ['id' => $cm->id]),
-        get_string('managetickettypes', 'confcheckin')
-    );
-}
-// Right under the ticket types (owner, 2026-12-26).
-if (has_capability('mod/confcheckin:viewreport', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/report.php', ['id' => $cm->id]),
-        get_string('ticketreport', 'confcheckin')
-    );
-}
-if (has_capability('mod/confcheckin:managetickettypes', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/promocodes.php', ['id' => $cm->id]),
-        get_string('managepromocodes', 'confcheckin')
-    );
-}
-if (has_capability('mod/confcheckin:viewreport', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/promocodereport.php', ['id' => $cm->id]),
-        get_string('promoreport', 'confcheckin')
-    );
-}
-if (has_capability('mod/confcheckin:managetickettypes', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/checkpoints.php', ['id' => $cm->id]),
-        get_string('managecheckpoints', 'confcheckin')
-    );
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/sponsors.php', ['id' => $cm->id]),
-        get_string('managesponsors', 'confcheckin')
-    );
-}
-if (has_capability('mod/confcheckin:managetemplates', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/templates.php', ['id' => $cm->id]),
-        get_string('managetemplates', 'confcheckin')
-    );
-}
-if (has_capability('mod/confcheckin:overridereceipt', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/receiptamounts.php', ['id' => $cm->id]),
-        get_string('receiptamounts', 'confcheckin')
-    );
-}
-if (has_capability('mod/confcheckin:downloadbadges', $context)) {
-    foreach (['badge', 'ticket', 'receipt', 'certificate'] as $type) {
-        $links[] = html_writer::link(
-            new moodle_url('/mod/confcheckin/badges.php', ['id' => $cm->id, 'type' => $type, 'sesskey' => sesskey()]),
-            get_string('downloadall', 'confcheckin', get_string($type, 'confcheckin'))
-        );
-    }
-    // Every badge in one PDF, a page each, for printing (2026-12-14).
-    foreach (['lastname', 'firstname'] as $sort) {
-        $links[] = html_writer::link(
-            new moodle_url('/mod/confcheckin/badges.php', [
-                'id' => $cm->id, 'type' => 'badge', 'format' => 'pdf', 'sort' => $sort, 'sesskey' => sesskey(),
-            ]),
-            get_string('printallbadges' . $sort, 'confcheckin')
-        );
-    }
-    // The same print in two layers, for pre-printed stock (2026-12-14): the static art once, and
-    // each holder's own content alone, by last name.
-    foreach (['blank', 'details'] as $layer) {
-        $links[] = html_writer::link(
-            new moodle_url('/mod/confcheckin/badges.php', [
-                'id' => $cm->id, 'type' => 'badge', 'format' => 'pdf', 'layer' => $layer, 'sesskey' => sesskey(),
-            ]),
-            get_string('printbadgelayer' . $layer, 'confcheckin')
-        ) . ' ' . $OUTPUT->help_icon('printbadgelayers', 'confcheckin');
-    }
-}
-// The sponsor page, for a sponsor's staff (and organisers, when there are sponsors).
-if (\mod_confcheckin\local\sponsor_grant::sponsors_for($context, (int) $confcheckin->id, (int) $USER->id)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/sponsor.php', ['id' => $cm->id]),
-        get_string('sponsorguests', 'confcheckin')
-    );
-}
-if (has_capability('mod/confcheckin:scancheckin', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/scan.php', ['id' => $cm->id]),
-        get_string('scancheckin', 'confcheckin')
-    );
-}
-if (has_capability('mod/confcheckin:viewreport', $context)) {
-    $links[] = html_writer::link(
-        new moodle_url('/mod/confcheckin/checkpointreport.php', ['id' => $cm->id]),
-        get_string('checkpointreport', 'confcheckin')
-    );
+// And under them, getting another (owner, 2026-12-29); purchase.php shows the same.
+$canpurchase = has_capability('mod/confcheckin:purchase', $context);
+if ($canpurchase) {
+    echo $OUTPUT->heading(get_string('purchaseticket', 'confcheckin'), $headinglevel, 'mt-5');
+    ticket_shop::display($confcheckin, (int) $cm->id, (int) $USER->id, 'view', $headinglevel + 1);
 }
 
-if ($links) {
-    echo html_writer::alist($links);
-} else {
+$menu = management_menu::sponsor_button((int) $confcheckin->id, (int) $cm->id, $context, (int) $USER->id)
+    . management_menu::html((int) $confcheckin->id, (int) $cm->id, $context, (int) $USER->id, $headinglevel);
+if ($menu === '' && !$canpurchase) {
     echo $OUTPUT->notification(get_string('scaffoldnotice', 'confcheckin'), 'info');
 }
+echo $menu;
 
 echo $OUTPUT->footer();

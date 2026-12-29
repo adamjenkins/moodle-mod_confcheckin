@@ -297,4 +297,81 @@ final class upgrade_test extends advanced_testcase {
         }
         $this->assertNotNull($DB->get_field('confcheckin_ticket', 'paymentid', ['id' => $first]));
     }
+
+    /**
+     * 2026122900 gives every activity the Conference category, puts the types marked as conference tickets
+     * in it, and drops the old column. A second run changes nothing.
+     */
+    public function test_2026122900_makes_the_conference_category(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/confcheckin/db/upgrade.php');
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_confcheckin');
+        $types = [];
+        foreach ([1, 2] as $n) {
+            $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+            $types[$n] = $generator->create_tickettype(['confcheckin' => $confcheckin->id, 'name' => "Member $n"]);
+            $types["b$n"] = $generator->create_tickettype(['confcheckin' => $confcheckin->id, 'name' => "Banquet $n"]);
+        }
+        $DB->delete_records('confcheckin_category');
+        $dbman = $DB->get_manager();
+        $dbman->add_field(
+            new \xmldb_table('confcheckin_tickettype'),
+            new \xmldb_field('isconference', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0')
+        );
+        $DB->set_field_select('confcheckin_tickettype', 'isconference', 1, $DB->sql_like('name', '?'), ['Member%']);
+
+        foreach ([1, 2] as $run) {
+            set_config('version', 2026122701, 'mod_confcheckin');
+            $this->assertTrue(xmldb_confcheckin_upgrade(2026122701));
+            $this->assertArrayNotHasKey('isconference', $DB->get_columns('confcheckin_tickettype', false));
+            $categories = $DB->get_records('confcheckin_category', null, '', 'confcheckin, id, name, maxperuser, isconference');
+            $this->assertCount(2, $categories, "Run $run");
+            foreach ([1, 2] as $n) {
+                $category = $categories[$types[$n]->confcheckin];
+                $this->assertEquals(['', 1, 1], [$category->name, $category->maxperuser, $category->isconference]);
+                $categoryid = $DB->get_field('confcheckin_tickettype', 'categoryid', ['id' => $types[$n]->id]);
+                $this->assertEquals($category->id, $categoryid);
+                $this->assertNull($DB->get_field('confcheckin_tickettype', 'categoryid', ['id' => $types["b$n"]->id]));
+            }
+        }
+    }
+
+    /**
+     * 2026122902 lets every course role buy tickets, also where one was kept from it.
+     */
+    public function test_2026122902_lets_everybody_buy(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/confcheckin/db/upgrade.php');
+        $this->resetAfterTest();
+
+        $capability = 'mod/confcheckin:purchase';
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $confcheckin = $this->getDataGenerator()->create_module('confcheckin', ['course' => $course->id]);
+        $context = \context_module::instance($confcheckin->cmid);
+        $roles = $DB->get_records_menu('role', null, '', 'shortname, id');
+        $users = [];
+        foreach (['student', 'teacher', 'editingteacher', 'manager'] as $role) {
+            $users[$role] = $this->getDataGenerator()->create_and_enrol($course, $role);
+            $this->assertTrue(has_capability($capability, $context, $users[$role]), "$role on a new site");
+            unassign_capability($capability, $roles[$role]);
+        }
+        assign_capability($capability, CAP_PROHIBIT, $roles['teacher'], \context_system::instance()->id);
+        assign_capability($capability, CAP_PREVENT, $roles['manager'], $context->id);
+        foreach ($users as $role => $user) {
+            $this->assertFalse(has_capability($capability, $context, $user), "$role before");
+        }
+
+        set_config('version', 2026122901, 'mod_confcheckin');
+        $this->assertTrue(xmldb_confcheckin_upgrade(2026122901));
+        foreach ($users as $role => $user) {
+            $this->assertTrue(has_capability($capability, $context, $user), "$role after");
+        }
+        $this->assertFalse(has_capability($capability, $context, guest_user()));
+    }
 }

@@ -17,8 +17,8 @@
 namespace mod_confcheckin\table;
 
 /**
- * The people who were not given an auto-granted ticket because they hold another conference ticket
- * (tickettypes.php).
+ * The people who were not given an auto-granted ticket because they have as many tickets as its
+ * category allows (tickettypes.php).
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -42,7 +42,7 @@ class skippedgrants_table extends array_table {
      * Adds one person's row.
      *
      * @param \stdClass $user The person, with the name fields
-     * @param \stdClass $grant An item of conference_ticket::skipped_grants()
+     * @param \stdClass $grant An item of ticket_category::skipped_grants()
      * @param int $courseid The course, for the profile link
      * @return void
      */

@@ -135,7 +135,7 @@ final class service_provider_test extends advanced_testcase {
     }
 
     /**
-     * get_success_url() points at this ticket type's confcheckin instance's purchase page.
+     * get_success_url() points at this ticket type's activity page, with the QR code and the tickets.
      */
     public function test_get_success_url(): void {
         global $CFG, $DB;
@@ -147,7 +147,7 @@ final class service_provider_test extends advanced_testcase {
         $url = service_provider::get_success_url('tickettype', $tickettypeid);
 
         $this->assertSame(
-            $CFG->wwwroot . '/mod/confcheckin/purchase.php?id=' . $cm->id,
+            $CFG->wwwroot . '/mod/confcheckin/view.php?id=' . $cm->id,
             $url->out(false)
         );
     }

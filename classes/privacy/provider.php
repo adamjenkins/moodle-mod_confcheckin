@@ -329,6 +329,7 @@ class provider implements
             'receiptamounts'       => get_string('receiptamounts', 'confcheckin'),
             'ticketsummary'        => get_string('ticketsummary', 'confcheckin'),
             'skippedgrants'        => get_string('skippedgrants', 'confcheckin'),
+            'categories'           => get_string('managecategories', 'confcheckin'),
             'promoreport'          => get_string('promoreport', 'confcheckin'),
         ];
         foreach (array_table::preference_names() as $key => $name) {

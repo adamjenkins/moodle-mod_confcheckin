@@ -31,7 +31,7 @@ class ticket_report {
     /** @var int The "No ticket" choice of the ticket type filter. */
     public const NO_TICKET = -1;
 
-    /** @var int The "More than one conference ticket" choice of the ticket type filter. */
+    /** @var int The "More tickets than allowed" choice of the ticket type filter. */
     public const SEVERAL = -2;
 
     /** @var string[] The choices of the check-in filter. */
@@ -46,8 +46,8 @@ class ticket_report {
     /** @var array<int, \stdClass[]> Their tickets, keyed by user id. */
     protected array $tickets;
 
-    /** @var int[] How many conference tickets each person holds, keyed by user id. */
-    protected array $conferencetickets;
+    /** @var int[] The people with more tickets than a category allows: user id => anything. */
+    protected array $overlimit;
 
     /** @var int[] When each person checked in to the conference, keyed by user id. */
     protected array $attended;
@@ -65,7 +65,7 @@ class ticket_report {
             $this->users[(int) $user->id] = $user;
         }
         $this->tickets = array_intersect_key(checkin_service::get_tickets_by_user($confcheckinid), $this->users);
-        $this->conferencetickets = array_map('count', conference_ticket::held($confcheckinid));
+        $this->overlimit = array_flip(ticket_category::over_limit($confcheckinid));
         $this->attended = scan_service::attendance_times($confcheckinid);
     }
 
@@ -109,7 +109,7 @@ class ticket_report {
                 return !$tickets && $origin === '';
             }
             if ($tickettypeid === self::SEVERAL) {
-                return ($this->conferencetickets[$userid] ?? 0) > 1;
+                return isset($this->overlimit[$userid]);
             }
             if (!$tickettypeid && $origin === '') {
                 return true;

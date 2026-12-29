@@ -288,9 +288,9 @@ final class tables_test extends advanced_testcase {
     public function test_mytickets_table_sorts(): void {
         $this->resetAfterTest();
         $tickets = [
-            [(object) ['origin' => 'free', 'timecreated' => 100], 'moot27c_ Workshop'],
-            [(object) ['origin' => 'purchase', 'timecreated' => 300], 'moot27c_ Banquet'],
-            [(object) ['origin' => 'promo', 'timecreated' => 200], 'moot27c_ Conference'],
+            [(object) ['id' => 1, 'origin' => 'free', 'timecreated' => 100], 'moot27c_ Workshop'],
+            [(object) ['id' => 2, 'origin' => 'purchase', 'timecreated' => 300], 'moot27c_ Banquet'],
+            [(object) ['id' => 3, 'origin' => 'promo', 'timecreated' => 200], 'moot27c_ Conference'],
         ];
         $build = function (string $column, int $direction = SORT_ASC) use ($tickets): mytickets_table {
             $table = new mytickets_table(new \moodle_url('/mod/confcheckin/purchase.php'));

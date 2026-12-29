@@ -25,6 +25,7 @@ use mod_confcheckin\local\autogrant;
 use mod_confcheckin\local\documents;
 use mod_confcheckin\local\marker;
 use mod_confcheckin\local\placeholder;
+use mod_confcheckin\local\ticket_category;
 
 /**
  * Web service: an activity's ticket types, for reading only.
@@ -70,8 +71,10 @@ class get_tickettypes extends external_api {
         require_capability('mod/confcheckin:managetickettypes', $context);
 
         $result = [];
+        $categories = ticket_category::get_all((int) $cm->instance);
         $types = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $cm->instance], 'sortorder ASC, id ASC');
         foreach ($types as $type) {
+            $category = $categories[(int) $type->categoryid] ?? null;
             $row = [
                 'id'             => (int) $type->id,
                 'name'           => \core_external\util::format_string($type->name, $context),
@@ -79,6 +82,10 @@ class get_tickettypes extends external_api {
                 'currency'       => $type->currency,
                 'visible'        => (bool) $type->visible,
                 'presenteronly'  => (bool) $type->presenteronly,
+                'categoryid'     => $category ? (int) $category->id : null,
+                'category'       => $category ? ticket_category::name($category) : '',
+                'categorymaxperuser' => $category && $category->maxperuser !== null ? (int) $category->maxperuser : null,
+                'isconference'   => $category && $category->isconference,
                 'markertext'     => (string) $type->markertext,
                 'hasmarkerimage' => (bool) marker::get_image_file($context, (int) $type->id),
                 'placeholder'    => placeholder::wrap(marker::placeholder_name((int) $type->id)),
@@ -127,7 +134,10 @@ class get_tickettypes extends external_api {
             'validfrom'          => $optional('Available from this time; null for no start'),
             'validto'            => $optional('Available until this time; null for no end'),
             'issuable'           => new external_value(PARAM_BOOL, 'Whether tickets can be issued now, whatever the dates'),
-            'isconference'       => new external_value(PARAM_BOOL, 'Whether it is for attending the conference: one per person'),
+            'categoryid'         => $optional('Its ticket category; null for none'),
+            'category'           => new external_value(PARAM_TEXT, 'The name of its category, or empty'),
+            'categorymaxperuser' => $optional('How many tickets of the category one person can have; null for no limit'),
+            'isconference'       => new external_value(PARAM_BOOL, 'Whether its category is Conference: it checks people in'),
             'givesbadge'         => new external_value(PARAM_BOOL, 'Whether it gives a badge'),
             'givesticket'        => new external_value(PARAM_BOOL, 'Whether it gives a ticket PDF'),
             'givesreceipt'       => new external_value(PARAM_BOOL, 'Whether it gives a receipt when bought'),

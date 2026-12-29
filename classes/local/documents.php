@@ -20,8 +20,8 @@ namespace mod_confcheckin\local;
  * Which documents a ticket type gives its holders (owner, 2026-12-26): a dinner ticket gives a
  * receipt, but no badge and no certificate of attendance.
  *
- * Which types are conference tickets is another switch, see conference_ticket, and so is
- * whether tickets of the type can be issued now, see ticket_service::require_issuable().
+ * Whether tickets of the type can be issued now is another switch, see
+ * ticket_service::require_issuable(). What a type is a ticket for is its category: ticket_category.
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -45,7 +45,7 @@ class documents {
     ];
 
     /** @var string[] Every switch of a ticket type that set() flips => its column. */
-    public const SWITCHES = self::FIELDS + ['conference' => 'isconference', 'issuable' => 'issuable'];
+    public const SWITCHES = self::FIELDS + ['issuable' => 'issuable'];
 
     /**
      * Whether tickets of a type give a document.
@@ -88,9 +88,7 @@ class documents {
     }
 
     /**
-     * Flips a document switch, the conference ticket switch or the issuing switch, of a ticket type of this
-     * activity. A type that stops being a conference ticket no longer holds back automatic tickets, so those
-     * are issued.
+     * Flips a document switch, or the issuing switch, of a ticket type of this activity.
      *
      * @param int $confcheckinid The instance whose capability the caller checked
      * @param int $tickettypeid The ticket type id from the request
@@ -105,14 +103,11 @@ class documents {
             throw new \moodle_exception('error:invalidtemplatetype', 'confcheckin');
         }
         $tickettype = instance_helper::require_tickettype_in_instance($confcheckinid, $tickettypeid);
-        $unmarked = $document === 'conference' && !$gives && $tickettype->isconference;
-        $skipped = $unmarked ? conference_ticket::skipped_grants($confcheckinid) : [];
         $DB->update_record('confcheckin_tickettype', (object) [
             'id'                     => $tickettype->id,
             self::SWITCHES[$document] => (int) $gives,
             'timemodified'           => time(),
         ]);
-        conference_ticket::issue_held_back($confcheckinid, $skipped);
         return $tickettype;
     }
 }

@@ -183,12 +183,12 @@ class sponsor_grant {
             if (empty($tickettype->issuable)) {
                 return self::result('notissuable', get_string('error:notissuable', 'confcheckin'), $name);
             }
-            $held = conference_ticket::blocking($tickettype, (int) $pass->userid);
+            $held = ticket_category::blocking($tickettype, (int) $pass->userid);
             if ($held) {
                 $heldname = format_string($held->typename, true, ['context' => $context, 'escape' => false]);
                 return self::result(
                     'hasconference',
-                    get_string('scan:hasconference', 'confcheckin'),
+                    ticket_category::scan_title($held),
                     $name,
                     get_string('scan:holds', 'confcheckin', $heldname)
                 );
@@ -262,7 +262,7 @@ class sponsor_grant {
             if (!self::may_undo($context, $ticket, $by)) {
                 return self::result('toolate', get_string('sponsor:toolate', 'confcheckin'), $name);
             }
-            $issued = conference_ticket::revoke($ticket);
+            $issued = ticket_category::revoke($ticket);
         } finally {
             $lock->release();
         }
@@ -270,7 +270,7 @@ class sponsor_grant {
             'undone',
             get_string('sponsor:undone', 'confcheckin'),
             $name,
-            conference_ticket::granted_message($issued)
+            ticket_category::granted_message($issued)
         );
     }
 

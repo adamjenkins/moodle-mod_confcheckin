@@ -22,7 +22,8 @@ Feature: The Conference check-in page offers each role its own actions
 
   Scenario: A teacher sees the organiser's actions
     When I am on the "cc1" "Activity" page logged in as "teacher1"
-    Then I should see "Manage ticket types"
+    Then I should see "Only the people who run this event see this section."
+    And I should see "Manage ticket types"
     And I should see "Manage promo codes"
     And I should see "Scan check-in"
     And I should see "Tickets and check-in"
@@ -32,10 +33,26 @@ Feature: The Conference check-in page offers each role its own actions
   Scenario: A student can get a ticket but sees none of the organiser's actions
     When I am on the "cc1" "Activity" page logged in as "student1"
     Then I should see "Buy or claim a ticket"
+    And I should not see "Management"
     And I should not see "Manage ticket types"
     And I should not see "Scan check-in"
     And I should not see "Tickets and check-in"
     And I should not see "Print all badges (one PDF, by last name)"
+
+  Scenario: A ticket is claimed on the activity page or on the ticket page, and each returns to itself
+    Given the following "mod_confcheckin > ticket types" exist:
+      | confcheckin | name     |
+      | cc1         | Attendee |
+    When I am on the "cc1" "Activity" page logged in as "student1"
+    And I press "Get free ticket"
+    Then "//img[@alt='Your QR code']" "xpath_element" should exist
+    And "Your tickets" "heading" should appear before "Buy or claim a ticket" "heading"
+    And I am on the "cc1" "Activity" page logged in as "teacher1"
+    And "Buy or claim a ticket" "heading" should appear before "Management" "heading"
+    And I follow "Ticket page on its own"
+    And I press "Get free ticket"
+    And "Your tickets" "heading" should exist
+    And I should not see "Management"
 
   Scenario: A ticket holder sees their QR code first, and someone without a ticket sees none
     Given the following "users" exist:
@@ -51,7 +68,7 @@ Feature: The Conference check-in page offers each role its own actions
       | tickettype | user |
       | Attendee   | ann  |
     When I am on the "cc1" "Activity" page logged in as "ann"
-    Then "//img[@alt='Your QR code']" "xpath_element" should appear before "Buy or claim a ticket" "link"
+    Then "//img[@alt='Your QR code']" "xpath_element" should appear before "Buy or claim a ticket" "heading"
     And I should see "Show this QR code to the staff at check-in."
     And I am on the "cc1" "Activity" page logged in as "student1"
     And I should see "Buy or claim a ticket"
@@ -67,7 +84,7 @@ Feature: The Conference check-in page offers each role its own actions
       | Staff      | student1 |
     When I am on the "cc1" "Activity" page logged in as "student1"
     Then "Your tickets" "heading" should appear after "//img[@alt='Your QR code']" "xpath_element"
-    And "Your tickets" "heading" should appear before "Buy or claim a ticket" "link"
+    And "Your tickets" "heading" should appear before "Buy or claim a ticket" "heading"
     And I should see "Staff" in the "region-main" "region"
     And "Badge" "link" should exist in the "region-main" "region"
     And I am on the "cc1" "confcheckin activity editing" page logged in as "teacher1"
@@ -80,7 +97,6 @@ Feature: The Conference check-in page offers each role its own actions
     And I should see "Not open for download at the moment: Badge."
     And "Badge" "link" should not exist in the "region-main" "region"
     And "Ticket" "link" should exist in the "region-main" "region"
-    And I follow "Buy or claim a ticket"
     And I should see "Ticket sales are closed at the moment."
     And "Redeem" "button" should not exist
 

@@ -83,6 +83,8 @@ function confcheckin_add_instance(stdClass $data, ?mod_confcheckin_mod_form $for
     // Every activity starts with one checkpoint: any ticket admits, once, and it proves
     // attendance, so scanning works before the organiser sets up any (2026-12-15).
     \mod_confcheckin\local\checkpoint_service::create_default((int) $id);
+    // And with the built-in Conference category (2026-12-29).
+    \mod_confcheckin\local\ticket_category::conference_id((int) $id);
 
     return $id;
 }
@@ -173,6 +175,7 @@ function confcheckin_delete_instance($id) {
         [$id]
     );
     $DB->delete_records('confcheckin_tickettype', ['confcheckin' => $id]);
+    $DB->delete_records('confcheckin_category', ['confcheckin' => $id]);
     $DB->delete_records('confcheckin_template', ['confcheckin' => $id]);
 
     $DB->delete_records('confcheckin', ['id' => $id]);

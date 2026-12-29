@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/confcheckin/db" VERSION="20261226" COMMENT="XMLDB file for Moodle mod/confcheckin"
+<XMLDB PATH="mod/confcheckin/db" VERSION="2026122900" COMMENT="XMLDB file for Moodle mod/confcheckin"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd">
   <TABLES>
@@ -46,7 +46,11 @@
         <FIELD NAME="eligibilityenrolid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="A course enrolment method instance id, i.e. {enrol}.id (user request, 2026-07-06): a user must be enrolled via this specific method instance to be ELIGIBLE to purchase/claim this ticket type -- distinct from enrolid above, which AUTO-GRANTS a ticket on enrolment and does not gate the self-service flow at all. Null means no enrolment-based eligibility restriction. Mutually exclusive with eligibilitygroupid. Same promo-code bypass as eligibilitygroupid. Not a real foreign key: {enrol} lives outside this plugin's install.xml lineage"/>
         <FIELD NAME="addtogroupid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="A course group id (user request, 2026-07-07): the OPPOSITE direction from groupid above -- a user issued a ticket of this type (any origin: purchase/free/promo/grant) is automatically added to this group, via classes/local/ticket_service.php::insert_ticket(). Null means no auto-add. Independent of groupid/enrolid/eligibilitygroupid/eligibilityenrolid -- e.g. a ticket type can both auto-grant FROM one group and auto-add holders TO a different group. Not a real foreign key: {groups} lives outside this plugin's install.xml lineage"/>
         <FIELD NAME="markertext" TYPE="char" LENGTH="32" NOTNULL="false" SEQUENCE="false" COMMENT="Short code printed on a badge by this ticket type's own placeholder (ticket_symbol_&lt;id&gt;) when the badge holder holds a ticket of this type (MoodleMoot 2027 spec item 4, 2026-12-05). Null means no text marker. An optional marker image lives in the mod_confcheckin 'marker' file area, itemid = this row's id -- see classes/local/marker.php"/>
-        <FIELD NAME="isconference" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1: a ticket for attending the conference: it checks in at the conference entry, and a person can hold one such ticket in the activity"/>
+        <FIELD NAME="categoryid" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Foreign key to confcheckin_category: what it is a ticket for. Null means no category"/>
+        <FIELD NAME="description" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="A few words on what the ticket is, on its card where tickets are bought"/>
+        <FIELD NAME="showprice" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: the card shows the price"/>
+        <FIELD NAME="showleft" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1: the card shows how many tickets are left"/>
+        <FIELD NAME="showmaxperuser" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1: the card shows how many one person can have"/>
         <FIELD NAME="issuable" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="0: the organiser has stopped issuing tickets of this type, whatever its dates"/>
         <FIELD NAME="givesbadge" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder can get a badge from this ticket"/>
         <FIELD NAME="givesticket" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder can get the ticket PDF"/>
@@ -54,6 +58,20 @@
         <FIELD NAME="givescertificate" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="1" COMMENT="1: a holder can get the certificate of attendance once checked in to the conference"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="confcheckin" TYPE="foreign" FIELDS="confcheckin" REFTABLE="confcheckin" REFFIELDS="id"/>
+        <KEY NAME="categoryid" TYPE="foreign" FIELDS="categoryid" REFTABLE="confcheckin_category" REFFIELDS="id"/>
+      </KEYS>
+    </TABLE>
+    <TABLE NAME="confcheckin_category" COMMENT="The kinds of ticket in an activity, such as Conference or Banquet, and how many of each one person can have">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="confcheckin" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="Foreign key to confcheckin"/>
+        <FIELD NAME="name" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Its name; empty for the built-in category's own name"/>
+        <FIELD NAME="maxperuser" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" DEFAULT="1" COMMENT="How many tickets of the category one person can have, whatever their types; null means no limit"/>
+        <FIELD NAME="isconference" TYPE="int" LENGTH="1" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1: the built-in Conference category, whose tickets check people in to the conference; one per activity"/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>

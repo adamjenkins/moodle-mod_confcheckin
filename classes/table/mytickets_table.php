@@ -52,7 +52,12 @@ class mytickets_table extends array_table {
     public function add_ticket(\stdClass $ticket, string $tickettypename, bool $checkedin, string $downloadshtml): void {
         $this->add_sortable_row(
             [
-                'tickettype'  => $tickettypename,
+                // The id is what "Show my ticket" jumps to: amd/src/show_ticket.js.
+                'tickettype'  => \html_writer::span(
+                    $tickettypename,
+                    'mod_confcheckin-ticketanchor',
+                    ['id' => 'confcheckin-ticket-' . $ticket->id]
+                ),
                 'origin'      => s(get_string('origin:' . $ticket->origin, 'confcheckin')),
                 'timecreated' => userdate($ticket->timecreated),
                 'checkedin'   => $checkedin ? get_string('checkedin', 'confcheckin') : '-',

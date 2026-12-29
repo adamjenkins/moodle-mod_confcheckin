@@ -19,13 +19,14 @@ namespace mod_confcheckin\table;
 use mod_confcheckin\local\documents;
 
 /**
- * The ticket type table (tickettypes.php).
+ * The ticket types of one category (tickettypes.php shows a table per category, owner, 2026-12-29).
+ * The tables share one sort: a click on a header sorts every section.
  *
  * The rows are added in the types' manual sort order (sortorder, then id), which decides
  * the "first type" a badge is printed for, and that stays the order shown until a header
  * is clicked, and again after core's "Reset table preferences". Sorting by a header only
- * changes the view: it never writes sortorder. The badge marker preview and the
- * edit/delete icons are not sortable.
+ * changes the view: it never writes sortorder. The category menu (the same in the whole
+ * table), the badge marker preview and the edit/delete icons are not sortable.
  *
  * @package    mod_confcheckin
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -40,20 +41,32 @@ class tickettypes_table extends array_table {
     public function __construct(\moodle_url $baseurl) {
         parent::__construct(self::TABLES['tickettypes'], $baseurl, [
             'name'          => get_string('tickettypename', 'confcheckin'),
+            'category'      => get_string('category', 'confcheckin'),
             'price'         => get_string('price', 'confcheckin'),
             'capacity'      => get_string('issuedcapacity', 'confcheckin'),
             'maxperuser'    => get_string('maxperuser', 'confcheckin'),
             'presenteronly' => get_string('presenteronly', 'confcheckin'),
             'visible'       => get_string('visible', 'confcheckin'),
             'issuable'      => get_string('issuable', 'confcheckin'),
-            'isconference'  => get_string('isconference', 'confcheckin'),
             'documents'     => get_string('documents', 'confcheckin'),
             'autogrant'     => get_string('autogrant', 'confcheckin'),
             'eligibility'   => get_string('eligibilityheader', 'confcheckin'),
             'addtogroup'    => get_string('addtogroupheader', 'confcheckin'),
             'marker'        => get_string('markerheader', 'confcheckin'),
             'actions'       => '',
-        ], ['marker', 'actions']);
+        ], ['category', 'marker', 'actions']);
+    }
+
+    /**
+     * Prepares the table of one category. The sort preference is read and saved under the shared id
+     * first; the rows then get HTML ids of their own.
+     *
+     * @param int $categoryid The category, or 0 for none
+     * @return void
+     */
+    public function setup_section(int $categoryid): void {
+        $this->setup();
+        $this->uniqueid .= '-' . $categoryid;
     }
 
     /**
@@ -74,7 +87,6 @@ class tickettypes_table extends array_table {
             'presenteronly' => (int) $tickettype->presenteronly,
             'visible'       => (int) $tickettype->visible,
             'issuable'      => (int) $tickettype->issuable,
-            'isconference'  => (int) $tickettype->isconference,
             // By how many documents the type gives.
             'documents'     => count(array_filter(
                 array_keys(documents::FIELDS),

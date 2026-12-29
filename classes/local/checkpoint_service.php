@@ -102,7 +102,7 @@ class checkpoint_service {
      *
      * "Any ticket" at a checkpoint that counts for attendance means any conference ticket (owner,
      * 2026-12-26: a dinner ticket must not check anyone in to the conference). In an activity where
-     * no type is marked as one, it means every ticket.
+     * no type is in the Conference category, it means every ticket.
      *
      * @param \stdClass $checkpoint The checkpoint
      * @return int[]
@@ -113,7 +113,7 @@ class checkpoint_service {
             return self::get_type_ids((int) $checkpoint->id);
         }
         $confcheckinid = (int) $checkpoint->confcheckin;
-        $typeids = empty($checkpoint->countsforattendance) ? [] : conference_ticket::type_ids($confcheckinid);
+        $typeids = empty($checkpoint->countsforattendance) ? [] : ticket_category::conference_type_ids($confcheckinid);
         return $typeids ?: array_map('intval', $DB->get_fieldset_select(
             'confcheckin_tickettype',
             'id',

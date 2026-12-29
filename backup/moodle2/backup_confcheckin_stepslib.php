@@ -62,12 +62,16 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
             'timecreated', 'timemodified',
         ]);
 
+        $categories = new backup_nested_element('categories');
+        $category = new backup_nested_element('category', ['id'], ['name', 'maxperuser', 'isconference']);
+
         $tickettypes = new backup_nested_element('tickettypes');
         $tickettype = new backup_nested_element('tickettype', ['id'], [
             'name', 'price', 'currency', 'capacity', 'maxperuser', 'presenteronly', 'validfrom',
             'validto', 'sortorder', 'visible', 'soldcount',
             'eligibilitygroupid', 'eligibilityenrolid', 'addtogroupid', 'markertext', 'showavailability',
-            'isconference', 'issuable', 'givesbadge', 'givesticket', 'givesreceipt', 'givescertificate',
+            'description', 'showprice', 'showleft', 'showmaxperuser',
+            'categoryid', 'issuable', 'givesbadge', 'givesticket', 'givesreceipt', 'givescertificate',
             'timecreated', 'timemodified',
         ]);
 
@@ -119,6 +123,10 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
         // Build the tree. Ticket types come before promocodes/tickets -- both reference
         // tickettypeid, and restore must have already mapped this plugin's own
         // 'confcheckin_tickettype' ids by the time those siblings are processed.
+        // Categories come before the ticket types, which name one.
+        $confcheckin->add_child($categories);
+        $categories->add_child($category);
+
         $confcheckin->add_child($tickettypes);
         $tickettypes->add_child($tickettype);
         $tickettype->add_child($autogrants);
@@ -148,6 +156,7 @@ class backup_confcheckin_activity_structure_step extends backup_activity_structu
 
         // Define sources.
         $confcheckin->set_source_table('confcheckin', ['id' => backup::VAR_ACTIVITYID]);
+        $category->set_source_table('confcheckin_category', ['confcheckin' => backup::VAR_PARENTID], 'id ASC');
         $tickettype->set_source_table(
             'confcheckin_tickettype',
             ['confcheckin' => backup::VAR_PARENTID],

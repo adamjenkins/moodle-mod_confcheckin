@@ -190,7 +190,7 @@ final class documents_test extends advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $f = $this->create_fixture();
-        documents::set($f->id, (int) $f->conference->id, 'conference', false);
+        ticket_category::set_type($f->id, (int) $f->conference->id, 0);
         $this->assertSame('admitted', $this->scan($f, $f->entry, $f->guest));
 
         $f = $this->create_fixture();
@@ -261,8 +261,9 @@ final class documents_test extends advanced_testcase {
             array_values($types)
         );
         $this->assertSame([
-            ['badge' => 0, 'ticket' => 1, 'receipt' => 1, 'certificate' => 0, 'conference' => 0, 'issuable' => 0],
-            ['badge' => 1, 'ticket' => 1, 'receipt' => 1, 'certificate' => 1, 'conference' => 1, 'issuable' => 1],
+            ['badge' => 0, 'ticket' => 1, 'receipt' => 1, 'certificate' => 0, 'issuable' => 0],
+            ['badge' => 1, 'ticket' => 1, 'receipt' => 1, 'certificate' => 1, 'issuable' => 1],
         ], $switches);
+        $this->assertCount(1, ticket_category::conference_type_ids((int) $copy->instance));
     }
 }

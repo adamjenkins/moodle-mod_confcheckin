@@ -258,3 +258,55 @@
     font-size: 1.25rem;
     font-weight: 600;
 }
+
+/* The management menu on the activity page: buttons of one size in as many columns as fit. */
+.mod_confcheckin-management-items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 0.75rem;
+}
+
+.mod_confcheckin-management-items .btn {
+    text-align: left;
+    white-space: normal;
+}
+
+.mod_confcheckin-management-icon {
+    font-size: 1.5rem;
+    line-height: 1;
+    margin-right: 0.75rem;
+}
+
+.mod_confcheckin-management-icon .icon {
+    width: 1.75rem;
+    height: auto;
+    font-size: inherit;
+    margin: 0;
+}
+
+/* The row that "Show my ticket" points at: it flashes three times, late enough to be seen after the scrolling, and
+   stays lightly marked. */
+@keyframes mod_confcheckin-flash {
+    0%,
+    100% {
+        box-shadow: inset 0 0 0 100vmax rgba(255, 193, 7, 0.15);
+    }
+
+    50% {
+        box-shadow: inset 0 0 0 100vmax rgba(255, 193, 7, 0.75);
+    }
+}
+
+.mod_confcheckin-flash > *,
+tr:has(.mod_confcheckin-ticketanchor:target) > * {
+    box-shadow: inset 0 0 0 100vmax rgba(255, 193, 7, 0.15);
+    animation: mod_confcheckin-flash 0.7s ease-in-out 0.4s 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mod_confcheckin-flash > *,
+    tr:has(.mod_confcheckin-ticketanchor:target) > * {
+        box-shadow: inset 0 0 0 100vmax rgba(255, 193, 7, 0.4);
+        animation: none;
+    }
+}

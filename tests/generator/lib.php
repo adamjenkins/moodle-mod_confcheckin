@@ -119,6 +119,15 @@ class mod_confcheckin_generator extends testing_module_generator {
             'timecreated'   => time(),
             'timemodified'  => time(),
         ], (array) $record);
+        // For tests: isconference puts it in the built-in category, category names another, made if new.
+        if (!empty($record->isconference)) {
+            $record->categoryid = \mod_confcheckin\local\ticket_category::conference_id((int) $record->confcheckin);
+        } else if (!empty($record->category)) {
+            $params = ['confcheckin' => $record->confcheckin, 'name' => $record->category];
+            $record->categoryid = $DB->get_field('confcheckin_category', 'id', $params)
+                ?: \mod_confcheckin\local\ticket_category::save((int) $record->confcheckin, 0, $record->category, 1);
+        }
+        unset($record->isconference, $record->category);
         $record->id = (int) $DB->insert_record('confcheckin_tickettype', $record);
         return $record;
     }

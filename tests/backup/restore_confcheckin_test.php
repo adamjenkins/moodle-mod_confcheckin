@@ -489,6 +489,10 @@ final class restore_confcheckin_test extends \restore_date_testcase {
             'soldcount'        => 0,
             'validfrom'        => $now + WEEKSECS,
             'showavailability' => 0,
+            'description' => 'All sessions',
+            'showprice' => 0,
+            'showleft' => 1,
+            'showmaxperuser' => 1,
             'timecreated'      => $now,
             'timemodified'     => $now,
         ]);
@@ -498,6 +502,8 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $newconfcheckin = $DB->get_record('confcheckin', ['course' => $newcourseid], '*', MUST_EXIST);
         $newtickettype = $DB->get_record('confcheckin_tickettype', ['confcheckin' => $newconfcheckin->id], '*', MUST_EXIST);
         $this->assertSame(0, (int) $newtickettype->showavailability);
+        $this->assertEquals(['All sessions', 0, 1, 1], [$newtickettype->description, $newtickettype->showprice,
+            $newtickettype->showleft, $newtickettype->showmaxperuser]);
     }
 
     /**
@@ -829,8 +835,11 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $members = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'MAJ members']);
         $hosts = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Moot hosts']);
         $now = time();
+        $conferenceid = \mod_confcheckin\local\ticket_category::conference_id((int) $confcheckin->id);
+        \mod_confcheckin\local\ticket_category::save((int) $confcheckin->id, $conferenceid, 'Conference', 2);
+        $banquetid = \mod_confcheckin\local\ticket_category::save((int) $confcheckin->id, 0, 'Banquet', null);
         foreach (
-            ['Member' => [], 'Host' => ['eligibilitygroupid' => $hosts->id,
+            ['Member' => ['categoryid' => $conferenceid], 'Host' => ['categoryid' => $banquetid, 'eligibilitygroupid' => $hosts->id,
                 'addtogroupid' => $members->id]] as $name => $fields
         ) {
             $typeid = $DB->insert_record('confcheckin_tickettype', (object) ([
@@ -875,6 +884,13 @@ final class restore_confcheckin_test extends \restore_date_testcase {
                 $count
             );
             $this->assertSame(1, $count);
+            $xml = preg_replace('~<categories>.*?</categories>~s', '', $xml, 1, $count);
+            $this->assertSame(1, $count);
+            foreach ([$conferenceid => 1, $banquetid => 0] as $categoryid => $isconference) {
+                $new = "<isconference>$isconference</isconference>";
+                $xml = str_replace("<categoryid>$categoryid</categoryid>", $new, $xml, $count);
+                $this->assertSame(1, $count);
+            }
             file_put_contents($xmlfile, $xml);
         }
 
@@ -892,6 +908,23 @@ final class restore_confcheckin_test extends \restore_date_testcase {
         $rc->destroy();
 
         $newconfcheckin = $DB->get_record('confcheckin', ['course' => $target->id], '*', MUST_EXIST);
+        // The categories come along; an older backup says only which types are conference tickets.
+        $names = $DB->get_records_sql_menu(
+            'SELECT tt.name, c.name AS category
+               FROM {confcheckin_tickettype} tt
+               JOIN {confcheckin_category} c ON c.id = tt.categoryid AND c.confcheckin = tt.confcheckin
+              WHERE tt.confcheckin = ?',
+            [$newconfcheckin->id]
+        );
+        ksort($names);
+        $this->assertSame($old ? ['Member' => ''] : ['Host' => 'Banquet', 'Member' => ''], $names);
+        $limits = $DB->get_records_menu(
+            'confcheckin_category',
+            ['confcheckin' => $newconfcheckin->id],
+            'id',
+            'isconference, maxperuser'
+        );
+        $this->assertEquals($old ? [1 => 1] : [1 => 2, 0 => null], $limits);
         $types = $DB->get_records(
             'confcheckin_tickettype',
             ['confcheckin' => $newconfcheckin->id],

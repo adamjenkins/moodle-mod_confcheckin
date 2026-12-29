@@ -32,12 +32,12 @@ require_once($CFG->libdir . '/filelib.php');
 
 use mod_confcheckin\form\tickettype_form;
 use mod_confcheckin\local\autogrant;
-use mod_confcheckin\local\conference_ticket;
 use mod_confcheckin\local\documents;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\marker;
 use mod_confcheckin\local\placeholder;
 use mod_confcheckin\local\receipt_service;
+use mod_confcheckin\local\ticket_category;
 use mod_confcheckin\table\skippedgrants_table;
 use mod_confcheckin\table\tickettypes_table;
 
@@ -89,7 +89,7 @@ if ($deleteid) {
         exit;
     }
 
-    $skipped = conference_ticket::skipped_grants((int) $confcheckin->id);
+    $skipped = ticket_category::skipped_grants((int) $confcheckin->id);
     // Cascade the type's promo codes: a code whose ticket type is gone can never
     // be redeemed again and previously failed with the wrong-entity
     // error:invalidtickettype message (FABLE.md review, 2026-07-09).
@@ -106,8 +106,8 @@ if ($deleteid) {
     }
     $DB->delete_records('confcheckin_tickettype', ['id' => $deleteid, 'confcheckin' => $confcheckin->id]);
     marker::delete_image($context, (int) $deleteid);
-    // A ticket of the deleted type no longer keeps its holder from an automatic conference ticket.
-    conference_ticket::issue_held_back((int) $confcheckin->id, $skipped);
+    // A ticket of the deleted type no longer counts towards its category's limit.
+    ticket_category::issue_held_back((int) $confcheckin->id, $skipped);
     redirect(
         $pageurl,
         get_string('tickettypedeleted', 'confcheckin'),
@@ -116,7 +116,7 @@ if ($deleteid) {
     );
 }
 
-// A switch in the list: conference ticket, can be issued, or a document. A form post and not a web
+// A switch in the list: can be issued, or a document. A form post and not a web
 // service: no web service creates or changes ticket types (owner, 2026-12-26).
 $setdocument = optional_param('setdocument', '', PARAM_ALPHA);
 if ($setdocument !== '') {
@@ -128,6 +128,14 @@ if ($setdocument !== '') {
         // Whoever joined a linked group or enrolled while it was off gets their ticket now.
         confcheckin_sync_autogrant((int) $confcheckin->id, $typeid);
     }
+    redirect($pageurl);
+}
+
+// The category chosen in the list.
+$settype = optional_param('settype', 0, PARAM_INT);
+if ($settype) {
+    require_sesskey();
+    ticket_category::set_type((int) $confcheckin->id, $settype, required_param('category', PARAM_INT));
     redirect($pageurl);
 }
 
@@ -149,9 +157,12 @@ foreach (array_diff($sources['enrolid'], array_keys($enroloptions)) as $linkedid
     }
 }
 
+$categoryoptions = ticket_category::options((int) $confcheckin->id);
+
 // The posted form names the type too: the options above must be the same when it is saved.
 $tickettypeform = new tickettype_form(new moodle_url($pageurl, $editid ? ['edit' => $editid] : []), [
     'editing'      => (bool) $editid,
+    'categoryoptions' => $categoryoptions,
     'groupoptions' => confcheckin_group_options((int) $course->id),
     'enroloptions' => $enroloptions,
 ]);
@@ -183,10 +194,14 @@ if ($edittickettype) {
         'validfrom'     => $edittickettype->validfrom,
         'validto'       => $edittickettype->validto,
         'showavailability' => $edittickettype->showavailability,
+        'description'    => $edittickettype->description,
+        'showprice'      => $edittickettype->showprice,
+        'showleft'       => $edittickettype->showleft,
+        'showmaxperuser' => $edittickettype->showmaxperuser,
         'sortorder'     => $edittickettype->sortorder,
         'visible'       => $edittickettype->visible,
         'issuable'            => $edittickettype->issuable,
-        'isconference'        => $edittickettype->isconference,
+        'categoryid'          => $edittickettype->categoryid ?? 0,
         'givesbadge'          => $edittickettype->givesbadge,
         'givesticket'         => $edittickettype->givesticket,
         'givesreceipt'        => $edittickettype->givesreceipt,
@@ -242,6 +257,10 @@ if ($tickettypeform->is_cancelled()) {
         throw new \moodle_exception('error:invalidautogrant', 'confcheckin');
     }
 
+    $categoryid = !empty($formdata->categoryid)
+        ? (int) ticket_category::require_in_instance((int) $confcheckin->id, (int) $formdata->categoryid)->id
+        : null;
+
     $record = (object) [
         'confcheckin'         => $confcheckin->id,
         'name'                => $formdata->name,
@@ -253,10 +272,14 @@ if ($tickettypeform->is_cancelled()) {
         'validfrom'           => !empty($formdata->validfrom) ? (int) $formdata->validfrom : null,
         'validto'             => !empty($formdata->validto) ? (int) $formdata->validto : null,
         'showavailability'    => (int) $formdata->showavailability,
+        'description'         => trim($formdata->description) === '' ? null : trim($formdata->description),
+        'showprice'           => (int) $formdata->showprice,
+        'showleft'            => (int) !empty($formdata->showleft),
+        'showmaxperuser'      => (int) $formdata->showmaxperuser,
         'sortorder'           => (int) $formdata->sortorder,
         'visible'             => (int) $formdata->visible,
         'issuable'            => (int) $formdata->issuable,
-        'isconference'        => (int) $formdata->isconference,
+        'categoryid'          => $categoryid,
         'givesbadge'          => (int) $formdata->givesbadge,
         'givesticket'         => (int) $formdata->givesticket,
         'givesreceipt'        => (int) $formdata->givesreceipt,
@@ -276,8 +299,8 @@ if ($tickettypeform->is_cancelled()) {
         // even though the hidden field was originally populated from a checked lookup:
         // it is client-supplied and must never be trusted on its own.
         $before = instance_helper::require_tickettype_in_instance($confcheckin->id, $tickettypeid);
-        if ($before->isconference && !$record->isconference) {
-            $skipped = conference_ticket::skipped_grants((int) $confcheckin->id);
+        if ((int) $before->categoryid !== (int) $categoryid) {
+            $skipped = ticket_category::skipped_grants((int) $confcheckin->id);
         }
         $record->id = $tickettypeid;
         $DB->update_record('confcheckin_tickettype', $record);
@@ -288,7 +311,7 @@ if ($tickettypeform->is_cancelled()) {
     }
 
     autogrant::save((int) $tickettypeid, $groupids, $enrolids);
-    conference_ticket::issue_held_back((int) $confcheckin->id, $skipped);
+    ticket_category::issue_held_back((int) $confcheckin->id, $skipped);
 
     file_save_draft_area_files(
         $formdata->markerimage_filemanager,
@@ -339,6 +362,9 @@ echo html_writer::tag(
     html_writer::link(
         new moodle_url('/mod/confcheckin/orphanedtickets.php', ['id' => $cm->id]),
         get_string('orphanedtickets', 'confcheckin')
+    ) . ' | ' . html_writer::link(
+        new moodle_url('/mod/confcheckin/categories.php', ['id' => $cm->id]),
+        get_string('managecategories', 'confcheckin')
     ) . (has_capability('mod/confcheckin:viewreport', $context) ? ' | ' . html_writer::link(
         new moodle_url('/mod/confcheckin/report.php', ['id' => $cm->id]),
         get_string('ticketreport', 'confcheckin')
@@ -348,15 +374,20 @@ echo html_writer::tag(
 $tickettypes = $DB->get_records('confcheckin_tickettype', ['confcheckin' => $confcheckin->id], 'sortorder ASC, id ASC');
 
 if ($tickettypes) {
-    if (!conference_ticket::type_ids((int) $confcheckin->id)) {
+    if (!ticket_category::conference_type_ids((int) $confcheckin->id)) {
         echo $OUTPUT->notification(get_string('noconferencetypes', 'confcheckin'), 'info');
     }
     $groupnames = groups_get_all_groups($course->id, 0, 0, 'g.id, g.name');
 
+    // A table per category (owner, 2026-12-29), Conference first; types without one come last.
     // Every data column sortable (owner, 2026-12-05); the manual sortorder stays the
     // default view and header sorting never changes it: classes/table/tickettypes_table.php.
-    $table = new tickettypes_table($pageurl);
-    $table->setup();
+    $categories = ticket_category::get_all((int) $confcheckin->id);
+    $tables = [];
+    foreach (array_unique(array_map('intval', array_column($tickettypes, 'categoryid'))) as $categoryid) {
+        $tables[$categoryid] = new tickettypes_table($pageurl);
+        $tables[$categoryid]->setup_section($categoryid);
+    }
 
     foreach ($tickettypes as $tickettype) {
         // Issued so far, out of how many (owner, 2026-12-26).
@@ -440,7 +471,7 @@ if ($tickettypes) {
             'form-check form-switch'
         );
 
-        $table->add_tickettype($tickettype, [
+        $tables[(int) $tickettype->categoryid]->add_tickettype($tickettype, [
             'name'          => format_string($tickettype->name),
             'price'         => \core_payment\helper::get_cost_as_string((float) $tickettype->price, $tickettype->currency),
             'capacity'      => $capacitylabel,
@@ -454,13 +485,7 @@ if ($tickettypes) {
                 get_string('issuable', 'confcheckin'),
                 true
             ),
-            'isconference'  => confcheckin_type_switch(
-                $pageurl,
-                $tickettype,
-                'conference',
-                get_string('isconference', 'confcheckin'),
-                true
-            ),
+            'category'      => confcheckin_category_select($pageurl, $tickettype, $categoryoptions),
             'documents'     => implode('', array_map(
                 fn(string $document): string => confcheckin_type_switch(
                     $pageurl,
@@ -479,13 +504,35 @@ if ($tickettypes) {
     }
 
     $PAGE->requires->js_call_amd('mod_confcheckin/tickettype_toggle', 'init');
-    $table->print_table();
+    foreach ($categories + [0 => null] as $categoryid => $category) {
+        if (!$category && !isset($tables[0])) {
+            continue;
+        }
+        echo $OUTPUT->heading(
+            $category ? ticket_category::name($category) : get_string('categorynone', 'confcheckin'),
+            $headinglevel + 1,
+            'mt-5'
+        );
+        if (!$category) {
+            $limit = get_string('categorynone_desc', 'confcheckin');
+        } else if ($category->maxperuser === null) {
+            $limit = get_string('categorylimitnone', 'confcheckin');
+        } else {
+            $limit = get_string('categorylimit', 'confcheckin', (int) $category->maxperuser);
+        }
+        echo html_writer::tag('p', $limit);
+        if (isset($tables[$categoryid])) {
+            $tables[$categoryid]->print_table();
+        } else {
+            echo html_writer::tag('p', get_string('categoryempty', 'confcheckin'), ['class' => 'text-muted']);
+        }
+    }
 
-    // Auto-grants held back by the rule of one conference ticket each, for the organiser to see.
+    // Auto-grants held back by a category's limit, for the organiser to see.
     $skippedtable = new skippedgrants_table($pageurl);
     $skippedtable->setup();
     $skipped = 0;
-    foreach (conference_ticket::skipped_grants((int) $confcheckin->id) as $grant) {
+    foreach (ticket_category::skipped_grants((int) $confcheckin->id) as $grant) {
         $person = core_user::get_user($grant->userid);
         if (
             $person && !$person->deleted
@@ -583,6 +630,32 @@ function confcheckin_type_switch(
         'action' => $pageurl->out(false),
         'class'  => 'form-check form-switch text-nowrap mb-1',
     ]);
+}
+
+/**
+ * The category menu of a ticket type in the list: a small form, sent when another one is chosen.
+ *
+ * @param moodle_url $pageurl The ticket type page
+ * @param stdClass $tickettype The confcheckin_tickettype record
+ * @param string[] $options Category id => name, with 0 for none
+ * @return string HTML
+ */
+function confcheckin_category_select(moodle_url $pageurl, stdClass $tickettype, array $options): string {
+    global $OUTPUT;
+    $select = new single_select(
+        new moodle_url($pageurl, ['settype' => $tickettype->id, 'sesskey' => sesskey()]),
+        'category',
+        $options,
+        (int) $tickettype->categoryid,
+        null,
+        'mod_confcheckin-category-' . $tickettype->id
+    );
+    $select->method = 'post';
+    $select->set_label(
+        get_string('category', 'confcheckin') . ' (' . format_string($tickettype->name) . ')',
+        ['class' => 'visually-hidden']
+    );
+    return $OUTPUT->render($select);
 }
 
 /**

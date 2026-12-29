@@ -541,5 +541,71 @@ function xmldb_confcheckin_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026122606, 'confcheckin');
     }
 
+    if ($oldversion < 2026122900) {
+        // Ticket categories: "Conference ticket" was a yes or no, and becomes the built-in category.
+        $table = new xmldb_table('confcheckin_category');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+        $table->add_field('confcheckin', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+        $table->add_field('name', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL);
+        $table->add_field('maxperuser', XMLDB_TYPE_INTEGER, '10', null, null, null, '1');
+        $table->add_field('isconference', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('confcheckin', XMLDB_KEY_FOREIGN, ['confcheckin'], 'confcheckin', ['id']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        $types = new xmldb_table('confcheckin_tickettype');
+        $field = new xmldb_field('categoryid', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'markertext');
+        if (!$dbman->field_exists($types, $field)) {
+            $dbman->add_field($types, $field);
+            $dbman->add_key($types, new xmldb_key('categoryid', XMLDB_KEY_FOREIGN, ['categoryid'], 'confcheckin_category', ['id']));
+        }
+
+        $old = new xmldb_field('isconference');
+        $hasold = $dbman->field_exists($types, $old);
+        foreach ($DB->get_fieldset_select('confcheckin', 'id', '') as $confcheckinid) {
+            $params = ['confcheckin' => $confcheckinid, 'isconference' => 1];
+            $categoryid = $DB->get_field('confcheckin_category', 'id', $params)
+                ?: $DB->insert_record('confcheckin_category', (object) ($params + ['name' => '', 'maxperuser' => 1]));
+            if ($hasold) {
+                $DB->set_field('confcheckin_tickettype', 'categoryid', $categoryid, $params);
+            }
+        }
+        if ($hasold) {
+            $dbman->drop_field($types, $old);
+        }
+        upgrade_mod_savepoint(true, 2026122900, 'confcheckin');
+    }
+
+    if ($oldversion < 2026122901) {
+        // What a ticket type's card shows: a description, and switches that keep the cards as they were.
+        $types = new xmldb_table('confcheckin_tickettype');
+        $fields = [new xmldb_field('description', XMLDB_TYPE_TEXT, null, null, null, null, null, 'categoryid')];
+        $previous = 'description';
+        foreach (['showprice' => '1', 'showleft' => '0', 'showmaxperuser' => '0'] as $name => $default) {
+            $fields[] = new xmldb_field($name, XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, $default, $previous);
+            $previous = $name;
+        }
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($types, $field)) {
+                $dbman->add_field($types, $field);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026122901, 'confcheckin');
+    }
+
+    if ($oldversion < 2026122902) {
+        // Everybody can buy a ticket, organisers included, wherever a role was kept from it (owner, 2026-12-29).
+        // Moodle applies changed role defaults to new sites only.
+        foreach (['student', 'teacher', 'editingteacher', 'manager'] as $archetype) {
+            foreach (get_archetype_roles($archetype) as $role) {
+                unassign_capability('mod/confcheckin:purchase', $role->id);
+                assign_capability('mod/confcheckin:purchase', CAP_ALLOW, $role->id, context_system::instance()->id, true);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026122902, 'confcheckin');
+    }
+
     return true;
 }

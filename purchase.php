@@ -42,14 +42,16 @@
 require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
-use mod_confcheckin\local\conference_ticket;
 use mod_confcheckin\local\eligibility;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\ticket_service;
 use mod_confcheckin\output\my_tickets;
+use mod_confcheckin\output\ticket_shop;
 
 $id = required_param('id', PARAM_INT);
 $action = optional_param('action', '', PARAM_ALPHA);
+// The page whose button was pressed, to go back to: the activity page shows the same tickets.
+$from = optional_param('from', 'purchase', PARAM_ALPHA);
 
 // The real login/capability/instance check happens inside require_purchase() below
 // (mirroring mod_confscheduler's scheduler_context_trait pattern); this bare call
@@ -64,6 +66,8 @@ $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($confcheckin->name) . ': ' . get_string('purchaseticket', 'confcheckin'));
 $PAGE->set_heading(format_string($course->fullname));
 $PAGE->set_context($context);
+
+$returnurl = $from === 'view' ? new moodle_url('/mod/confcheckin/view.php', ['id' => $cm->id]) : $pageurl;
 
 $confprogramcmid = isset($confcheckin->confprogramcmid) ? (int) $confcheckin->confprogramcmid : null;
 
@@ -94,9 +98,9 @@ if ($action === 'free') {
 
         ticket_service::issue_free_ticket($confcheckin->id, $tickettypeid, (int) $USER->id);
 
-        redirect($pageurl, get_string('ticketissued', 'confcheckin'), null, \core\output\notification::NOTIFY_SUCCESS);
+        redirect($returnurl, get_string('ticketissued', 'confcheckin'), null, \core\output\notification::NOTIFY_SUCCESS);
     } catch (\moodle_exception $e) {
-        redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        redirect($returnurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
     }
 }
 
@@ -108,9 +112,9 @@ if ($action === 'promo') {
     try {
         ticket_service::redeem_promocode($confcheckin->id, $code, (int) $USER->id);
 
-        redirect($pageurl, get_string('ticketissued', 'confcheckin'), null, \core\output\notification::NOTIFY_SUCCESS);
+        redirect($returnurl, get_string('ticketissued', 'confcheckin'), null, \core\output\notification::NOTIFY_SUCCESS);
     } catch (\moodle_exception $e) {
-        redirect($pageurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        redirect($returnurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
     }
 }
 
@@ -123,162 +127,6 @@ echo $OUTPUT->heading(get_string('purchaseticket', 'confcheckin'), $headinglevel
 // look like nothing happened after a successful purchase/claim.
 my_tickets::display($confcheckin, $cm, $context, (int) $USER->id, $pageurl, $headinglevel + 1);
 
-if (!$confcheckin->salesopen) {
-    echo $OUTPUT->notification(get_string('error:salesclosed', 'confcheckin'), 'info', false);
-    echo $OUTPUT->footer();
-    exit;
-}
-
-// Promo code redemption box.
-echo $OUTPUT->heading(get_string('redeempromocode', 'confcheckin'), $headinglevel + 1);
-echo html_writer::start_tag('form', [
-    'method' => 'post',
-    'action' => $pageurl->out(false),
-    'class'  => 'd-flex flex-wrap align-items-center gap-2 mb-4',
-]);
-echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'promo']);
-echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
-// A real (visually hidden) label, not just the placeholder: placeholders are
-// not labels (WCAG 3.3.2) -- same pattern scan.php's token input already uses.
-echo html_writer::label(get_string('promocode', 'confcheckin'), 'confcheckin-promocode', true, ['class' => 'visually-hidden']);
-echo html_writer::empty_tag('input', [
-    'type'        => 'text',
-    'id'          => 'confcheckin-promocode',
-    'name'        => 'code',
-    'class'       => 'form-control w-auto',
-    'placeholder' => get_string('promocode', 'confcheckin'),
-    'required'    => 'required',
-]);
-echo html_writer::empty_tag('input', [
-    'type'  => 'submit',
-    'class' => 'btn btn-secondary',
-    'value' => get_string('redeem', 'confcheckin'),
-]);
-echo html_writer::end_tag('form');
-
-// Ticket type list.
-$tickettypes = $DB->get_records_select(
-    'confcheckin_tickettype',
-    'confcheckin = :confcheckin AND visible = 1',
-    ['confcheckin' => $confcheckin->id],
-    'sortorder ASC, id ASC'
-);
-
-echo $OUTPUT->heading(get_string('availabletickettypes', 'confcheckin'), $headinglevel + 1);
-
-if (!$tickettypes) {
-    echo $OUTPUT->notification(get_string('notickettypesyet', 'confcheckin'), 'info');
-    echo $OUTPUT->footer();
-    exit;
-}
-
-$paymentjsloaded = false;
-
-foreach ($tickettypes as $tickettype) {
-    if (!eligibility::is_eligible_for_tickettype((int) $USER->id, $tickettype, $confprogramcmid)) {
-        // Hidden entirely (not merely disabled) for an ineligible user: this ticket
-        // type simply isn't an option for them, per the spec.
-        continue;
-    }
-
-    $haspcapacity = ticket_service::has_capacity_for_display($tickettype);
-    $reachedmaxperuser = ticket_service::has_reached_maxperuser_for_display($tickettype, (int) $USER->id);
-    $withinwindow = ticket_service::is_within_availability_window($tickettype);
-    $isfree = confcheckin_parse_price((string) $tickettype->price) !== false
-        && abs((float) $tickettype->price) < 0.005;
-
-    echo html_writer::start_div('card mb-3');
-    echo html_writer::start_div('card-body');
-    echo html_writer::tag('h' . ($headinglevel + 2), format_string($tickettype->name), ['class' => 'card-title h5']);
-
-    // The actual dates are only ever shown when showavailability is on -- when it's
-    // off, a ticket type outside its window falls through to the generic
-    // "not currently available" notification below instead (no date leak).
-    if ($tickettype->showavailability) {
-        $validitybits = [];
-        if ($tickettype->validfrom) {
-            $validitybits[] = get_string(
-                'validfromdate',
-                'confcheckin',
-                userdate($tickettype->validfrom, get_string('strftimedate'))
-            );
-        }
-        if ($tickettype->validto) {
-            $validitybits[] = get_string('validtodate', 'confcheckin', userdate($tickettype->validto, get_string('strftimedate')));
-        }
-        if ($validitybits) {
-            echo html_writer::tag('p', implode(' ', $validitybits), ['class' => 'text-muted small']);
-        }
-    }
-
-    if (!$tickettype->issuable) {
-        echo $OUTPUT->notification(get_string('error:notissuable', 'confcheckin'), 'warning');
-    } else if (!$withinwindow) {
-        echo $OUTPUT->notification(get_string('error:notavailable', 'confcheckin'), 'warning');
-    } else if (!$haspcapacity) {
-        echo $OUTPUT->notification(get_string('soldout', 'confcheckin'), 'warning');
-    } else if ($reachedmaxperuser) {
-        echo $OUTPUT->notification(get_string('maxperuserreached', 'confcheckin'), 'warning');
-    } else if ($heldticket = conference_ticket::blocking($tickettype, (int) $USER->id)) {
-        echo $OUTPUT->notification(
-            get_string('error:hasconferenceticket', 'confcheckin', format_string($heldticket->typename)),
-            'info'
-        );
-    } else if ($isfree) {
-        echo html_writer::tag('p', get_string('free', 'confcheckin'), ['class' => 'fw-bold']);
-        echo html_writer::start_tag('form', ['method' => 'post', 'action' => $pageurl->out(false)]);
-        echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'free']);
-        echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'tickettypeid', 'value' => $tickettype->id]);
-        echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
-        echo html_writer::empty_tag('input', [
-            'type'  => 'submit',
-            'class' => 'btn btn-primary',
-            'value' => get_string('getfreeticket', 'confcheckin'),
-        ]);
-        echo html_writer::end_tag('form');
-    } else {
-        echo html_writer::tag(
-            'p',
-            \core_payment\helper::get_cost_as_string((float) $tickettype->price, $tickettype->currency),
-            ['class' => 'fw-bold']
-        );
-
-        if (empty($confcheckin->paymentaccountid)) {
-            // No payment account configured on this instance yet -- see mod_form.php.
-            // Refusing to render a broken payment button is safer than letting a user
-            // hit get_payable()'s eventual failure partway through a gateway flow.
-            echo $OUTPUT->notification(get_string('error:nopaymentaccount', 'confcheckin'), 'warning');
-        } else {
-            if (!$paymentjsloaded) {
-                $PAGE->requires->js_call_amd('core_payment/gateways_modal', 'init');
-                $paymentjsloaded = true;
-            }
-
-            $costlabel = \core_payment\helper::get_cost_as_string((float) $tickettype->price, $tickettype->currency);
-            $successurl = \mod_confcheckin\payment\service_provider::get_success_url('tickettype', $tickettype->id);
-            $description = get_string('purchasedescription', 'confcheckin', format_string($tickettype->name));
-
-            $button = new single_button(
-                $pageurl,
-                get_string('buyticket', 'confcheckin'),
-                'post',
-                single_button::BUTTON_PRIMARY,
-                [
-                    'data-action'      => 'core_payment/triggerPayment',
-                    'data-component'   => 'mod_confcheckin',
-                    'data-paymentarea' => 'tickettype',
-                    'data-itemid'      => $tickettype->id,
-                    'data-cost'        => $costlabel,
-                    'data-successurl'  => $successurl->out(false),
-                    'data-description' => $description,
-                ]
-            );
-            echo $OUTPUT->render($button);
-        }
-    }
-
-    echo html_writer::end_div();
-    echo html_writer::end_div();
-}
+ticket_shop::display($confcheckin, (int) $cm->id, (int) $USER->id, 'purchase', $headinglevel + 1);
 
 echo $OUTPUT->footer();

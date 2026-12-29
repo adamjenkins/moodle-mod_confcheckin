@@ -49,6 +49,7 @@ class array_table extends flexible_table {
     public const TABLES = [
         'report'          => 'mod_confcheckin-report',
         'tickettypes'     => 'mod_confcheckin-tickettypes',
+        'categories'      => 'mod_confcheckin-categories',
         'promocodes'      => 'mod_confcheckin-promocodes',
         'orphanedtickets' => 'mod_confcheckin-orphanedtickets',
         'mytickets'       => 'mod_confcheckin-mytickets',
@@ -205,6 +206,7 @@ class array_table extends flexible_table {
         return match ($key) {
             'report'          => new report_table($url, 0, true),
             'tickettypes'     => new tickettypes_table($url),
+            'categories'      => new categories_table($url),
             'promocodes'      => new promocodes_table($url),
             'orphanedtickets' => new orphanedtickets_table($url),
             'mytickets'       => new mytickets_table($url),

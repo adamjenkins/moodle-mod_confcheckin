@@ -349,10 +349,10 @@ class scan_service {
             // Stopped since the scan that offered it.
             return self::result('noticket', get_string('error:notissuable', 'confcheckin'), $user ? fullname($user) : '', '', 0, 0);
         }
-        $heldticket = conference_ticket::blocking($tickettype, (int) $pass->userid);
+        $heldticket = ticket_category::blocking($tickettype, (int) $pass->userid);
         if ($heldticket) {
-            // One conference ticket each: the door staff are told which one the person holds.
-            $title = get_string('scan:hasconference', 'confcheckin');
+            // The category's limit: the door staff are told what the person holds.
+            $title = ticket_category::scan_title($heldticket);
             $detail = get_string('scan:holds', 'confcheckin', self::type_name($heldticket->typename, $context));
             return self::result('noticket', $title, $user ? fullname($user) : '', $detail, 0, 0);
         }

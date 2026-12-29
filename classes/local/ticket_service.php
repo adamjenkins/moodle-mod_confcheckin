@@ -133,7 +133,7 @@ class ticket_service {
             self::require_issuable($tickettype);
             self::require_eligible($confcheckinid, $tickettype, $userid);
             self::require_within_maxperuser($tickettype, $userid);
-            self::require_no_conference_ticket($tickettype, $userid);
+            self::require_within_category($tickettype, $userid);
 
             self::reserve_capacity_locked($tickettype);
 
@@ -213,7 +213,7 @@ class ticket_service {
             // meant to unlock eligibility, not to bypass a hard per-user ticket
             // limit on the type it grants.
             self::require_within_maxperuser($tickettype, $userid);
-            self::require_no_conference_ticket($tickettype, $userid);
+            self::require_within_category($tickettype, $userid);
 
             self::reserve_capacity_locked($tickettype);
 
@@ -337,7 +337,7 @@ class ticket_service {
      * @return void
      * @throws \moodle_exception if the type is hidden or in another instance, the user is
      *         not eligible, the availability window is closed, the user already holds
-     *         maxperuser tickets of this type or another conference ticket, or the type is sold out
+     *         maxperuser tickets of this type or as many as its category allows, or the type is sold out
      */
     public static function require_can_start_purchase(int $confcheckinid, \stdClass $tickettype, int $userid): void {
         if ((int) $tickettype->confcheckin !== $confcheckinid || empty($tickettype->visible)) {
@@ -346,7 +346,7 @@ class ticket_service {
 
         // The gateway asks again when the buyer has approved the payment (PayPal, just before it takes
         // the money). A purchase that could start is not stopped then by the organiser's switch or by
-        // a conference ticket the buyer got meanwhile.
+        // a ticket of the same category the buyer got meanwhile.
         $underway = self::checkout_cache()->get(self::checkout_key($tickettype, $userid));
         if (!$underway) {
             self::require_sales_open($confcheckinid);
@@ -358,9 +358,8 @@ class ticket_service {
             throw new \moodle_exception('error:maxperuserexceeded', 'confcheckin');
         }
 
-        $held = $underway ? null : conference_ticket::blocking($tickettype, $userid);
-        if ($held) {
-            throw new \moodle_exception('error:hasconferenceticket', 'confcheckin', '', format_string($held->typename));
+        if (!$underway) {
+            self::refuse_over_category(ticket_category::blocking($tickettype, $userid));
         }
 
         if (!self::has_capacity_for_display($tickettype)) {
@@ -447,10 +446,10 @@ class ticket_service {
 
             self::require_eligible($confcheckinid, $tickettype, $userid);
             self::require_within_maxperuser($tickettype, $userid);
-            // Not require_issuable() or require_no_conference_ticket(): require_can_start_purchase()
+            // Not require_issuable() or require_within_category(): require_can_start_purchase()
             // refused before the payment. Whoever was paying when issuing stopped, or got another
-            // conference ticket meanwhile, has paid for this one, so they get it. The report shows
-            // the organiser who holds two.
+            // ticket of the category meanwhile, has paid for this one, so they get it. The report
+            // shows the organiser who is over a limit.
 
             self::reserve_capacity_locked($tickettype);
 
@@ -496,7 +495,7 @@ class ticket_service {
      * @param int $tickettypeid The confcheckin_tickettype id (must belong to $confcheckinid)
      * @param int $userid The user id to grant a ticket to
      * @return \stdClass|null The (possibly pre-existing) confcheckin_ticket record; null when the
-     *         person holds another conference ticket (conference_ticket::skipped_grants()), or while
+     *         person has as many tickets as the category allows (ticket_category::skipped_grants()), or while
      *         the organiser has stopped issuing the type
      * @throws \moodle_exception if the ticket type does not belong to this instance, or is sold out
      */
@@ -540,7 +539,7 @@ class ticket_service {
                 return reset($racedtickets);
             }
 
-            if (empty($tickettype->issuable) || self::lock_and_find_conference_ticket($tickettype, $userid)) {
+            if (empty($tickettype->issuable) || self::lock_and_find_blocking($tickettype, $userid)) {
                 // Not issued now: turning issuing on again runs autogrant::sync().
                 $transaction->allow_commit();
                 return null;
@@ -574,10 +573,10 @@ class ticket_service {
 
     /**
      * Issues a ticket at a checkpoint (origin door, with the door staff's note), or a sponsor's
-     * guest ticket (origin sponsor). Capacity is reserved as for any other ticket; the price,
-     * eligibility and the type's per-person limit are not applied: someone with the right to do this
-     * decided it. One conference ticket per person does apply, and so does the organiser's switch to
-     * stop issuing the type. The caller has bound the ticket type to the instance and checked the right.
+     * guest ticket (origin sponsor). Capacity is reserved as for any other ticket; the price and
+     * eligibility are not applied: someone with the right to do this decided it. The limits per person,
+     * the type's and the category's, apply to everybody (owner, 2026-12-29), and so does the organiser's
+     * switch to stop issuing the type. The caller has bound the ticket type to the instance and checked the right.
      *
      * @param int $confcheckinid The confcheckin instance id
      * @param int $tickettypeid The ticket type, of this instance
@@ -585,8 +584,8 @@ class ticket_service {
      * @param string $origin door or sponsor
      * @param array $extra More ticket fields: note, sponsorid, grantedby
      * @return \stdClass The new ticket
-     * @throws \moodle_exception error:tickettypesoldout when the type is full,
-     *     error:hasconferenceticket when the person holds a conference ticket and this is another,
+     * @throws \moodle_exception error:tickettypesoldout when the type is full, error:maxperuserexceeded,
+     *     error:hasconferenceticket or error:hascategoryticket(s) when the person has as many tickets as the category allows,
      *     error:notissuable while the organiser has stopped issuing it
      */
     public static function issue_special_ticket(
@@ -605,7 +604,8 @@ class ticket_service {
         try {
             $tickettype = self::lock_tickettype($confcheckinid, $tickettypeid);
             self::require_issuable($tickettype);
-            self::require_no_conference_ticket($tickettype, $userid);
+            self::require_within_maxperuser($tickettype, $userid);
+            self::require_within_category($tickettype, $userid);
             self::reserve_capacity_locked($tickettype);
             $ticket = self::insert_ticket(
                 $confcheckinid,
@@ -1124,8 +1124,7 @@ class ticket_service {
      * this type to this user would not exceed the ticket type's configured
      * maxperuser cap (user request, 2026-07-08; default 1, null means unlimited --
      * see db/install.xml's own field comment). Called from issue_free_ticket(),
-     * issue_purchased_ticket() and redeem_promocode() -- the three user-initiated
-     * "claim a ticket" paths -- but deliberately NOT from issue_granted_ticket(),
+     * issue_purchased_ticket(), redeem_promocode() and issue_special_ticket(), but deliberately NOT from issue_granted_ticket(),
      * whose own idempotency (see that method's docblock) already caps a single
      * user at exactly one ticket per type regardless of this setting, and whose
      * whole premise (a group/enrolment-triggered comp) is orthogonal to a
@@ -1180,24 +1179,24 @@ class ticket_service {
     }
 
     /**
-     * Finds the conference ticket that stops this person getting one of this type, after locking
+     * Finds what in the category stops this person getting a ticket of this type, after locking
      * the activity's row: two requests for two different types lock two different type rows, so
      * without it both could pass. Call it inside the transaction, after lock_tickettype().
      *
      * @param \stdClass $tickettype The locked confcheckin_tickettype record
      * @param int $userid The person
-     * @return \stdClass|null The ticket they hold
+     * @return \stdClass|null As ticket_category::blocking()
      */
-    private static function lock_and_find_conference_ticket(\stdClass $tickettype, int $userid): ?\stdClass {
+    private static function lock_and_find_blocking(\stdClass $tickettype, int $userid): ?\stdClass {
         global $DB;
 
-        if (empty($tickettype->isconference)) {
+        if (empty($tickettype->categoryid)) {
             return null;
         }
         if (in_array($DB->get_dbfamily(), self::LOCKING_DBFAMILIES, true)) {
             $DB->get_record_sql('SELECT id FROM {confcheckin} WHERE id = ? FOR UPDATE', [$tickettype->confcheckin]);
         }
-        return conference_ticket::blocking($tickettype, $userid);
+        return ticket_category::blocking($tickettype, $userid);
     }
 
     /**
@@ -1215,17 +1214,28 @@ class ticket_service {
     }
 
     /**
-     * Refuses a second conference ticket.
+     * Refuses a ticket over the category's limit.
      *
      * @param \stdClass $tickettype The locked confcheckin_tickettype record
      * @param int $userid The person
      * @return void
-     * @throws \moodle_exception error:hasconferenceticket
+     * @throws \moodle_exception error:hasconferenceticket, error:hascategoryticket or error:hascategorytickets
      */
-    private static function require_no_conference_ticket(\stdClass $tickettype, int $userid): void {
-        $held = self::lock_and_find_conference_ticket($tickettype, $userid);
+    private static function require_within_category(\stdClass $tickettype, int $userid): void {
+        self::refuse_over_category(self::lock_and_find_blocking($tickettype, $userid));
+    }
+
+    /**
+     * Throws when something in the category stops the person getting the ticket.
+     *
+     * @param \stdClass|null $held What ticket_category::blocking() returned
+     * @return void
+     * @throws \moodle_exception error:hasconferenceticket, error:hascategoryticket or error:hascategorytickets
+     */
+    private static function refuse_over_category(?\stdClass $held): void {
         if ($held) {
-            throw new \moodle_exception('error:hasconferenceticket', 'confcheckin', '', format_string($held->typename));
+            [$key, $a] = ticket_category::refusal($held);
+            throw new \moodle_exception($key, 'confcheckin', '', $a);
         }
     }
 

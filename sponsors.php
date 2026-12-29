@@ -29,9 +29,9 @@ require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\form\sponsor_form;
-use mod_confcheckin\local\conference_ticket;
 use mod_confcheckin\local\instance_helper;
 use mod_confcheckin\local\sponsor_grant;
+use mod_confcheckin\local\ticket_category;
 use mod_confcheckin\table\sponsorgrants_table;
 use mod_confcheckin\table\sponsors_table;
 
@@ -95,8 +95,8 @@ if ($undoid) {
         exit;
     }
     require_sesskey();
-    $issued = conference_ticket::revoke($ticket);
-    $message = trim(get_string('sponsor:undone', 'confcheckin') . ' ' . conference_ticket::granted_message($issued));
+    $issued = ticket_category::revoke($ticket);
+    $message = trim(get_string('sponsor:undone', 'confcheckin') . ' ' . ticket_category::granted_message($issued));
     redirect($pageurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
 }
 

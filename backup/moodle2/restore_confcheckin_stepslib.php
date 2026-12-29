@@ -55,6 +55,7 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
         $userinfo = $this->get_setting_value('userinfo');
 
         $paths[] = new restore_path_element('confcheckin', '/activity/confcheckin');
+        $paths[] = new restore_path_element('confcheckin_category', '/activity/confcheckin/categories/category');
         $paths[] = new restore_path_element('confcheckin_tickettype', '/activity/confcheckin/tickettypes/tickettype');
         $paths[] = new restore_path_element(
             'confcheckin_autogrant',
@@ -108,6 +109,36 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
 
         $newitemid = $DB->insert_record('confcheckin', $data);
         $this->apply_activity_instance($newitemid);
+        // A backup from before the categories brings none: every activity has the built-in one.
+        \mod_confcheckin\local\ticket_category::conference_id((int) $newitemid);
+    }
+
+    /**
+     * Restores a ticket category, to the rules category_form enforces. The built-in one is there
+     * already and takes the backup's name and limit.
+     *
+     * @param array|stdClass $data The parsed category element
+     * @return void
+     */
+    protected function process_confcheckin_category($data) {
+        global $DB;
+
+        $data = (object) $data;
+        $confcheckinid = (int) $this->get_new_parentid('confcheckin');
+        $limit = $data->maxperuser ?? null;
+        $record = (object) [
+            'confcheckin' => $confcheckinid,
+            'name'        => \core_text::substr(trim(clean_param((string) ($data->name ?? ''), PARAM_TEXT)), 0, 255),
+            'maxperuser'  => $limit === null || $limit === '' ? null : max(1, (int) $limit),
+        ];
+        if (!empty($data->isconference)) {
+            $record->id = \mod_confcheckin\local\ticket_category::conference_id($confcheckinid);
+            $DB->update_record('confcheckin_category', $record);
+        } else {
+            $record->name = $record->name === '' ? '-' : $record->name;
+            $record->id = $DB->insert_record('confcheckin_category', $record);
+        }
+        $this->set_mapping('confcheckin_category', $data->id, $record->id);
     }
 
     /**
@@ -150,7 +181,21 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
 
         // A backup made before showavailability existed has none: show the window, the
         // column default and what those ticket types did (preflight 4d, 2026-12-05).
+        // Older ones have no description or card switches either: the cards look as they did.
+        $data->description = isset($data->description) ? clean_param($data->description, PARAM_TEXT) : null;
+        $data->showprice = (int) !empty($data->showprice ?? 1);
+        $data->showleft = (int) !empty($data->showleft);
+        $data->showmaxperuser = (int) !empty($data->showmaxperuser);
         $data->showavailability = isset($data->showavailability) && (int) $data->showavailability === 0 ? 0 : 1;
+
+        if (!empty($data->categoryid)) {
+            $data->categoryid = $this->get_mappingid('confcheckin_category', $data->categoryid) ?: null;
+        } else {
+            // Before the categories, a type was marked as a conference ticket or not.
+            $data->categoryid = empty($data->isconference)
+                ? null
+                : \mod_confcheckin\local\ticket_category::conference_id((int) $data->confcheckin);
+        }
 
         self::sanitise_restored_tickettype($data);
 

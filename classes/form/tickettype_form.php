@@ -58,6 +58,7 @@ class tickettype_form extends \moodleform {
      * - groupoptions: array, this course's groups as id => name, plus a 0 => "None" entry
      * - enroloptions: array, this course's enabled enrolment method instances as
      *   id => display name, plus a 0 => "None" entry
+     * - categoryoptions: array, ticket_category::options()
      */
     public function definition() {
         $mform = $this->_form;
@@ -73,6 +74,19 @@ class tickettype_form extends \moodleform {
         $mform->setType('name', PARAM_TEXT);
         $mform->addRule('name', null, 'required', null, 'client');
         $mform->addRule('name', get_string('maximumchars', '', 255), 'maxlength', 255, 'client');
+
+        $mform->addElement('textarea', 'description', get_string('typedescription', 'confcheckin'), ['rows' => 3, 'cols' => 60]);
+        $mform->setType('description', PARAM_TEXT);
+        $mform->addHelpButton('description', 'typedescription', 'confcheckin');
+
+        $mform->addElement(
+            'select',
+            'categoryid',
+            get_string('category', 'confcheckin'),
+            $this->_customdata['categoryoptions'] ?? [0 => get_string('none')]
+        );
+        $mform->setType('categoryid', PARAM_INT);
+        $mform->addHelpButton('categoryid', 'category', 'confcheckin');
 
         $mform->addElement('text', 'price', get_string('price', 'confcheckin'), ['size' => 10]);
         // Not PARAM_FLOAT: validation() parses the decimal itself (confcheckin_parse_price()).
@@ -133,9 +147,16 @@ class tickettype_form extends \moodleform {
         $mform->addHelpButton('issuable', 'issuable', 'confcheckin');
         $mform->setDefault('issuable', 1);
 
-        $mform->addElement('advcheckbox', 'isconference', get_string('isconference', 'confcheckin'));
-        $mform->addHelpButton('isconference', 'isconference', 'confcheckin');
-        $mform->setDefault('isconference', 0);
+        // What the type's card shows where tickets are bought (owner, 2026-12-29).
+        $mform->addElement('header', 'cardheader', get_string('cardheader', 'confcheckin'));
+        $mform->addHelpButton('cardheader', 'cardheader', 'confcheckin');
+        $mform->setExpanded('cardheader', true);
+        foreach (['showprice' => 1, 'showleft' => 0, 'showmaxperuser' => 0] as $field => $default) {
+            $mform->addElement('advcheckbox', $field, get_string($field, 'confcheckin'));
+            $mform->setDefault($field, $default);
+        }
+        // Without a capacity there is no number left to show.
+        $mform->disabledIf('showleft', 'capacity', 'eq', '');
 
         // The documents a holder can get (owner, 2026-12-26): local\documents.
         $mform->addElement('header', 'documentsheader', get_string('documents', 'confcheckin'));
@@ -270,6 +291,10 @@ class tickettype_form extends \moodleform {
             // checkout time -- so "¥500.50" would save fine here and then fail for
             // every buyer with an opaque gateway error (FABLE.md review, 2026-07-09).
             $errors['price'] = get_string('error:fractionalzerodecimal', 'confcheckin');
+        }
+
+        if (!empty($data['categoryid']) && !isset($this->_customdata['categoryoptions'][(int) $data['categoryid']])) {
+            $errors['categoryid'] = get_string('error:invalidcategory', 'confcheckin');
         }
 
         $capacity = trim((string) ($data['capacity'] ?? ''));

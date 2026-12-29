@@ -151,8 +151,7 @@ class service_provider implements \core_payment\local\callback\service_provider 
 
     /**
      * Callback function that returns the URL of the page the user should be redirected
-     * to after a successful payment: this ticket type's own confcheckin instance's
-     * purchase page.
+     * to after a successful payment: the activity page, which starts with their QR code and tickets.
      *
      * @param string $paymentarea Payment area
      * @param int $itemid The confcheckin_tickettype id
@@ -163,7 +162,7 @@ class service_provider implements \core_payment\local\callback\service_provider 
 
         $cm = get_coursemodule_from_instance('confcheckin', $confcheckin->id, $confcheckin->course, false, MUST_EXIST);
 
-        return new \moodle_url('/mod/confcheckin/purchase.php', ['id' => $cm->id]);
+        return new \moodle_url('/mod/confcheckin/view.php', ['id' => $cm->id]);
     }
 
     /**

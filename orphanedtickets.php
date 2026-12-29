@@ -34,8 +34,8 @@ require_once('../../config.php');
 require_once($CFG->dirroot . '/mod/confcheckin/lib.php');
 
 use mod_confcheckin\local\checkin_service;
-use mod_confcheckin\local\conference_ticket;
 use mod_confcheckin\local\instance_helper;
+use mod_confcheckin\local\ticket_category;
 use mod_confcheckin\local\ticket_service;
 use mod_confcheckin\table\orphanedtickets_table;
 
@@ -82,8 +82,8 @@ if ($revokeid) {
         exit;
     }
 
-    $issued = conference_ticket::revoke($ticket);
-    $message = trim(get_string('ticketrevoked', 'confcheckin') . ' ' . conference_ticket::granted_message($issued));
+    $issued = ticket_category::revoke($ticket);
+    $message = trim(get_string('ticketrevoked', 'confcheckin') . ' ' . ticket_category::granted_message($issued));
     redirect($pageurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
 }
 
