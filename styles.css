@@ -284,6 +284,11 @@
     margin: 0;
 }
 
+/* The text stays readable at the peak of the flash. */
+[data-bs-theme="dark"] {
+    --confcheckin-flash: 0.35;
+}
+
 /* The row that "Show my ticket" points at: it flashes three times, late enough to be seen after the scrolling, and
    stays lightly marked. */
 @keyframes mod_confcheckin-flash {
@@ -293,7 +298,7 @@
     }
 
     50% {
-        box-shadow: inset 0 0 0 100vmax rgba(255, 193, 7, 0.75);
+        box-shadow: inset 0 0 0 100vmax rgba(255, 193, 7, var(--confcheckin-flash, 0.75));
     }
 }
 
@@ -306,7 +311,12 @@ tr:has(.mod_confcheckin-ticketanchor:target) > * {
 @media (prefers-reduced-motion: reduce) {
     .mod_confcheckin-flash > *,
     tr:has(.mod_confcheckin-ticketanchor:target) > * {
-        box-shadow: inset 0 0 0 100vmax rgba(255, 193, 7, 0.4);
         animation: none;
+    }
+
+    .mod_confcheckin-flash,
+    tr:has(.mod_confcheckin-ticketanchor:target) {
+        outline: 3px solid #b58900;
+        outline-offset: -3px;
     }
 }

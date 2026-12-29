@@ -559,6 +559,9 @@ function xmldb_confcheckin_upgrade($oldversion) {
         $field = new xmldb_field('categoryid', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'markertext');
         if (!$dbman->field_exists($types, $field)) {
             $dbman->add_field($types, $field);
+        }
+        // Checked apart from the column, for an upgrade that was stopped between the two.
+        if (!$dbman->index_exists($types, new xmldb_index('categoryid', XMLDB_INDEX_NOTUNIQUE, ['categoryid']))) {
             $dbman->add_key($types, new xmldb_key('categoryid', XMLDB_KEY_FOREIGN, ['categoryid'], 'confcheckin_category', ['id']));
         }
 
@@ -605,6 +608,17 @@ function xmldb_confcheckin_upgrade($oldversion) {
             }
         }
         upgrade_mod_savepoint(true, 2026122902, 'confcheckin');
+    }
+
+    if ($oldversion < 2026122903) {
+        // Organisers who hold a ticket can download their own certificate, as participants can. A role that
+        // has a setting of its own for this keeps it.
+        foreach (['teacher', 'editingteacher', 'manager'] as $archetype) {
+            foreach (get_archetype_roles($archetype) as $role) {
+                assign_capability('mod/confcheckin:viewowncertificate', CAP_ALLOW, $role->id, context_system::instance()->id);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026122903, 'confcheckin');
     }
 
     return true;

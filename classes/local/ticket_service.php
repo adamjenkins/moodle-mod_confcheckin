@@ -539,7 +539,7 @@ class ticket_service {
                 return reset($racedtickets);
             }
 
-            if (empty($tickettype->issuable) || self::lock_and_find_blocking($tickettype, $userid)) {
+            if (empty($tickettype->issuable) || ticket_category::blocking($tickettype, $userid)) {
                 // Not issued now: turning issuing on again runs autogrant::sync().
                 $transaction->allow_commit();
                 return null;
@@ -1036,6 +1036,11 @@ class ticket_service {
      * Locks a confcheckin_tickettype row (see this class's docblock) and re-verifies it
      * belongs to the given confcheckin instance.
      *
+     * The activity's row is locked first, always: two requests for two types of one category lock
+     * two different type rows, so only this makes the second one count the first one's ticket. And
+     * issuing one ticket can issue another, through a group: with one order for all, two requests
+     * never wait for each other's rows (0.4.2 audit).
+     *
      * @param int $confcheckinid The confcheckin instance id
      * @param int $tickettypeid The confcheckin_tickettype id
      * @return \stdClass The locked ticket type record
@@ -1046,6 +1051,7 @@ class ticket_service {
 
         $sql = 'SELECT * FROM {confcheckin_tickettype} WHERE id = :id AND confcheckin = :confcheckin';
         if (in_array($DB->get_dbfamily(), self::LOCKING_DBFAMILIES, true)) {
+            $DB->get_record_sql('SELECT id FROM {confcheckin} WHERE id = ? FOR UPDATE', [$confcheckinid]);
             $sql .= ' FOR UPDATE';
         }
 
@@ -1179,27 +1185,6 @@ class ticket_service {
     }
 
     /**
-     * Finds what in the category stops this person getting a ticket of this type, after locking
-     * the activity's row: two requests for two different types lock two different type rows, so
-     * without it both could pass. Call it inside the transaction, after lock_tickettype().
-     *
-     * @param \stdClass $tickettype The locked confcheckin_tickettype record
-     * @param int $userid The person
-     * @return \stdClass|null As ticket_category::blocking()
-     */
-    private static function lock_and_find_blocking(\stdClass $tickettype, int $userid): ?\stdClass {
-        global $DB;
-
-        if (empty($tickettype->categoryid)) {
-            return null;
-        }
-        if (in_array($DB->get_dbfamily(), self::LOCKING_DBFAMILIES, true)) {
-            $DB->get_record_sql('SELECT id FROM {confcheckin} WHERE id = ? FOR UPDATE', [$tickettype->confcheckin]);
-        }
-        return ticket_category::blocking($tickettype, $userid);
-    }
-
-    /**
      * Refuses a type the organiser has stopped issuing by its "Can be issued" switch (owner,
      * 2026-12-26), whatever its dates.
      *
@@ -1222,7 +1207,7 @@ class ticket_service {
      * @throws \moodle_exception error:hasconferenceticket, error:hascategoryticket or error:hascategorytickets
      */
     private static function require_within_category(\stdClass $tickettype, int $userid): void {
-        self::refuse_over_category(self::lock_and_find_blocking($tickettype, $userid));
+        self::refuse_over_category(ticket_category::blocking($tickettype, $userid));
     }
 
     /**

@@ -173,6 +173,32 @@ final class ticket_category_test extends advanced_testcase {
     }
 
     /**
+     * An organiser is told how many automatic tickets a change of category issued, and how many it could not.
+     */
+    public function test_released_tickets_are_reported(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $f = $this->create_fixture();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $f->course->id]);
+        autogrant::save((int) $f->student->id, [(int) $group->id], []);
+        $bob = $this->getDataGenerator()->create_and_enrol($f->course, 'student');
+        ticket_service::issue_free_ticket($f->id, (int) $f->member->id, (int) $bob->id);
+        groups_add_member($group, $f->ann->id);
+        groups_add_member($group, $bob->id);
+        $DB->set_field('confcheckin_tickettype', 'capacity', 1, ['id' => $f->student->id]);
+        $conferenceid = (int) $f->member->categoryid;
+        $this->assertSame(2, ticket_category::count_held_back($f->id, $conferenceid));
+        $this->assertSame(0, ticket_category::count_held_back($f->id, 0));
+
+        \core\notification::fetch();
+        ticket_category::set_type($f->id, (int) $f->member->id, 0);
+        $this->assertSame([
+            get_string('heldbackissued', 'confcheckin', 1),
+            get_string('heldbackmissed', 'confcheckin', 1),
+        ], array_map(fn($notification) => $notification->get_message(), \core\notification::fetch()));
+    }
+
+    /**
      * The door and a sponsor's scan tell the person scanning, and issue nothing.
      */
     public function test_door_and_sponsor(): void {

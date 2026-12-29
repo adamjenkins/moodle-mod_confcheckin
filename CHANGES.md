@@ -1,25 +1,24 @@
 # Changes
 
-## v0.4.1
+## v0.4.2
 
-- **Promo codes can be edited.** Saving a changed promo code was refused with "That code is already in use for this
-  activity". Now you can correct its ticket type, sponsor, uses and expiry date.
-- **Less typing for promo codes.** A new code starts with the settings of the one you added last. Each code has a
-  *Copy* button. Tick several codes, or all of them, to change their ticket type or expiry date together. Codes can
-  now have any length; the minimum of 6 characters is gone.
-- **The ticket type decides who gets a receipt.** If a type's *Receipt* switch is on, everyone with that ticket can get
-  a receipt, also for automatic, free, promo code, door and sponsors' tickets. It prints the amount paid here, or
-  else the ticket type's price. **After the upgrade, switch *Receipt* off on *Manage ticket types* for the types that
-  should not give one.**
-- **Your tickets on the activity page.** People see their tickets and downloads right under their QR code, also for
-  ticket types that are hidden.
-- **Open or closed.** New switches in the activity settings: one closes ticket sales (buying, free tickets and promo
-  codes), and one each closes badges, tickets, receipts and certificates to their holders. Automatic, door and
-  sponsors' tickets are still issued, and organisers can always download. Everything is open after the upgrade.
-- **Badges fit one page.** A long name is made smaller to stay on one line, and a badge with too much text, such as
-  many presentations, gets smaller text instead of a second page. If one still does not fit, a page names the person
-  and the other badges download without it. For other template text, use the class `confcheckin-oneline`.
-- **Crop marks only on blank badge stock.** *Print all badges (one PDF)* now comes at the cut size, without crop
-  marks.
+- **Ticket categories.** Say what each ticket is for: *Conference* is built in, and you add your own, such as *Banquet*.
+  Each category has its own limit per person, so someone with a paid banquet ticket does not also get the free one.
+  This replaces the *Conference ticket* switch: **types marked with it move to *Conference* in the upgrade**, one per
+  person as before. Put your other types in categories on *Manage ticket types*. Tickets already issued do not change.
+- **Everything on one page.** The activity page shows the QR code, your tickets, and the tickets to buy or claim.
+  Organisers also get a *Management* section with large buttons.
+- **Clear reasons.** Instead of "Limit reached", people read which ticket they already have and which ones they do not
+  need because of it. *Show my ticket* takes them to it. Thanks to the member of the Moodle Association of Japan who
+  reported it.
+- **More on the ticket cards.** A ticket type can have a description, and you choose whether its card shows the price,
+  how many are left and how many one person can have.
+- **Everybody can buy.** Teachers and managers can buy and claim tickets, and download their own certificate. **The
+  upgrade allows buying for these roles on existing sites, also where it had been taken away.** The limits per person
+  apply to everybody, administrators included.
+- **Security:** nobody can pay for a ticket of an activity they cannot open, such as a hidden one or after being
+  suspended from the course.
+- **Fixed:** a ticket type limited to a group or an enrolment method stays limited when that is deleted or switched off
+  and the type is then edited, or when it is restored without it.
 
 See `changelog.md` for the full development history.

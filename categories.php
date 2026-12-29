@@ -56,12 +56,17 @@ if ($deleteid) {
     require_sesskey();
     $category = ticket_category::require_in_instance((int) $confcheckin->id, $deleteid);
     if (!$confirm && !$category->isconference) {
+        $heldback = ticket_category::count_held_back((int) $confcheckin->id, (int) $category->id);
+        $message = get_string('confirmdeletecategory', 'confcheckin', (object) [
+            'name'  => ticket_category::name($category),
+            'types' => count($typenames[(int) $category->id] ?? []),
+        ]);
+        if ($heldback) {
+            $message .= ' ' . get_string('confirmdeletecategoryheldback', 'confcheckin', $heldback);
+        }
         echo $OUTPUT->header();
         echo $OUTPUT->confirm(
-            get_string('confirmdeletecategory', 'confcheckin', (object) [
-                'name'  => ticket_category::name($category),
-                'types' => count($typenames[(int) $category->id] ?? []),
-            ]),
+            $message,
             new moodle_url($pageurl, ['delete' => $category->id, 'confirm' => 1, 'sesskey' => sesskey()]),
             $pageurl
         );

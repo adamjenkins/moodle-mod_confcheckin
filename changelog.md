@@ -1,6 +1,20 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.2] - 2026-12-29
+
+### Security
+
+- Nobody can pay for a ticket of an activity they cannot open. A suspended participant, or anyone after the activity was
+  hidden or restricted, could still start a payment with a crafted request; the ticket page itself refused them.
+
+### Fixed
+
+- Editing a ticket type no longer lifts its requirement for a group or an enrolment method when that has been deleted or
+  switched off. The form left it out, so saving opened the type to everybody. It now stays, marked as deleted.
+- A ticket type restored without the group or enrolment method it requires is hidden, so that it is not open to
+  everybody until an organiser has looked at it.
+- Two tickets issued at the same moment can no longer block each other when a type adds its holders to a group that gets
+  another ticket automatically. One of the two could fail, in the worst case one that had been paid for.
 
 ### Added
 
@@ -23,6 +37,10 @@
   claim a ticket*, by category. The separate ticket page stays. After paying, people return to the activity page.
 - The links for organisers on the activity page are a *Management* section with large buttons in four groups, marked as
   shown only to the people who run the event.
+- Teachers, non-editing teachers and managers can download their own certificate once they are checked in, like other
+  participants. On existing sites a role with a setting of its own for `mod/confcheckin:viewowncertificate` keeps it.
+- Moving a ticket type to another category, or deleting a category, asks first when automatic tickets may be issued by
+  it, and says how many were.
 - Someone who has their ticket is told what it is good for and which others they do not need because of it, such as "You
   already have your ticket for the conference. Your "Member" ticket gets you in. These tickets are for the same thing, so
   you do not need them: Student.", as good news and before "Sold out". It said "Limit reached".

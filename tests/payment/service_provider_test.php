@@ -108,6 +108,32 @@ final class service_provider_test extends advanced_testcase {
     }
 
     /**
+     * Nobody can pay for a ticket of an activity they cannot open: a hidden one, or as a suspended
+     * participant, who keeps the role (0.4.2 audit).
+     *
+     * @param string $case hidden or suspended
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['hidden'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['suspended'])]
+    public function test_get_payable_requires_access(string $case): void {
+        $this->resetAfterTest();
+
+        [$confcheckin, $tickettypeid] = $this->create_fixture();
+        $course = get_course($confcheckin->course);
+        $buyer = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        if ($case === 'hidden') {
+            set_coursemodule_visible(get_coursemodule_from_instance('confcheckin', $confcheckin->id)->id, 0);
+        } else {
+            $instance = array_values(array_filter(enrol_get_instances($course->id, true), fn($i) => $i->enrol === 'manual'))[0];
+            enrol_get_plugin('manual')->update_user_enrol($instance, $buyer->id, ENROL_USER_SUSPENDED);
+        }
+        $this->setUser($buyer);
+
+        $this->expectExceptionMessage(get_string('error:invalidtickettype', 'confcheckin'));
+        service_provider::get_payable('tickettype', $tickettypeid);
+    }
+
+    /**
      * get_payable() refuses (rather than silently using accountid 0) when the
      * confcheckin instance has no payment account configured.
      */

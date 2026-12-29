@@ -275,13 +275,18 @@ function confcheckin_parse_price(string $raw) {
  * classes/form/tickettype_form.php (Phase 4.5 follow-up).
  *
  * @param int $courseid The course id
+ * @param int $keepid The group a ticket type requires now: stays in the list when it has been deleted, so
+ *        that saving the type does not lift the requirement
  * @return array<int, string> Group id => name, 0 first
  */
-function confcheckin_group_options(int $courseid): array {
+function confcheckin_group_options(int $courseid, int $keepid = 0): array {
     $options = [0 => get_string('none')];
 
     foreach (groups_get_all_groups($courseid) as $group) {
         $options[(int) $group->id] = format_string($group->name);
+    }
+    if ($keepid && !isset($options[$keepid])) {
+        $options[$keepid] = get_string('deletedgroup', 'confcheckin');
     }
 
     return $options;
@@ -296,9 +301,13 @@ function confcheckin_group_options(int $courseid): array {
  * anything.
  *
  * @param int $courseid The course id
+ * @param int $keepid The method a ticket type requires now: stays in the list when it has been disabled or
+ *        deleted, so that saving the type does not lift the requirement
  * @return array<int, string> Enrol instance id => display name, 0 first
  */
-function confcheckin_enrol_options(int $courseid): array {
+function confcheckin_enrol_options(int $courseid, int $keepid = 0): array {
+    global $DB;
+
     $options = [0 => get_string('none')];
 
     foreach (enrol_get_instances($courseid, true) as $instance) {
@@ -307,6 +316,11 @@ function confcheckin_enrol_options(int $courseid): array {
             continue;
         }
         $options[(int) $instance->id] = $plugin->get_instance_name($instance);
+    }
+    if ($keepid && !isset($options[$keepid])) {
+        $kept = $DB->get_record('enrol', ['id' => $keepid, 'courseid' => $courseid]);
+        $plugin = $kept ? enrol_get_plugin($kept->enrol) : null;
+        $options[$keepid] = $plugin ? $plugin->get_instance_name($kept) : get_string('deletedenrol', 'confcheckin');
     }
 
     return $options;

@@ -247,6 +247,30 @@ final class restore_confcheckin_test extends \restore_date_testcase {
     }
 
     /**
+     * A type for members of a group that is not in the backup is restored hidden, not open to everybody
+     * (0.4.2 audit). Its group was deleted, so the backup names one that cannot be found again.
+     */
+    public function test_type_without_its_required_group_is_restored_hidden(): void {
+        global $DB;
+
+        [$course, $confcheckin] = $this->create_course_and_module('confcheckin');
+        foreach (['Members' => 987654, 'Everybody' => null] as $name => $groupid) {
+            $DB->insert_record('confcheckin_tickettype', (object) [
+                'confcheckin' => $confcheckin->id, 'name' => $name, 'price' => '0.00', 'currency' => 'JPY', 'visible' => 1,
+                'eligibilitygroupid' => $groupid, 'timecreated' => time(), 'timemodified' => time(),
+            ]);
+        }
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $newid = $DB->get_field('confcheckin', 'id', ['course' => $newcourseid], MUST_EXIST);
+        $this->assertEquals(
+            ['Members' => 0, 'Everybody' => 1],
+            $DB->get_records_menu('confcheckin_tickettype', ['confcheckin' => $newid], 'id', 'name, visible')
+        );
+    }
+
+    /**
      * A ticket type's marker text and marker image survive backup and restore, the
      * image moved to the restored type's id (MoodleMoot 2027 spec item 4).
      */

@@ -324,11 +324,20 @@ final class upgrade_test extends advanced_testcase {
             new \xmldb_field('isconference', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0')
         );
         $DB->set_field_select('confcheckin_tickettype', 'isconference', 1, $DB->sql_like('name', '?'), ['Member%']);
+        // As after an upgrade stopped between adding the column and its key; the card columns are not there yet.
+        $table = new \xmldb_table('confcheckin_tickettype');
+        $dbman->drop_key($table, new \xmldb_key('categoryid', XMLDB_KEY_FOREIGN, ['categoryid'], 'confcheckin_category', ['id']));
+        $cardfields = ['description', 'showprice', 'showleft', 'showmaxperuser'];
+        foreach ($cardfields as $name) {
+            $dbman->drop_field($table, new \xmldb_field($name));
+        }
 
         foreach ([1, 2] as $run) {
             set_config('version', 2026122701, 'mod_confcheckin');
             $this->assertTrue(xmldb_confcheckin_upgrade(2026122701));
             $this->assertArrayNotHasKey('isconference', $DB->get_columns('confcheckin_tickettype', false));
+            $this->assertEmpty(array_diff($cardfields, array_keys($DB->get_columns('confcheckin_tickettype', false))));
+            $this->assertTrue($dbman->index_exists($table, new \xmldb_index('cat', XMLDB_INDEX_NOTUNIQUE, ['categoryid'])));
             $categories = $DB->get_records('confcheckin_category', null, '', 'confcheckin, id, name, maxperuser, isconference');
             $this->assertCount(2, $categories, "Run $run");
             foreach ([1, 2] as $n) {
@@ -373,5 +382,31 @@ final class upgrade_test extends advanced_testcase {
             $this->assertTrue(has_capability($capability, $context, $user), "$role after");
         }
         $this->assertFalse(has_capability($capability, $context, guest_user()));
+    }
+
+    /**
+     * 2026122903 lets organisers download their own certificate, except a role that was kept from it.
+     */
+    public function test_2026122903_lets_organisers_get_their_certificate(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/confcheckin/db/upgrade.php');
+        $this->resetAfterTest();
+
+        $capability = 'mod/confcheckin:viewowncertificate';
+        $system = \context_system::instance();
+        $roles = $DB->get_records_menu('role', null, '', 'shortname, id');
+        foreach (['teacher', 'editingteacher', 'manager'] as $role) {
+            $this->assertArrayHasKey($roles[$role], get_roles_with_capability($capability, CAP_ALLOW), "$role on a new site");
+            unassign_capability($capability, $roles[$role]);
+        }
+        assign_capability($capability, CAP_PREVENT, $roles['manager'], $system->id);
+
+        set_config('version', 2026122902, 'mod_confcheckin');
+        $this->assertTrue(xmldb_confcheckin_upgrade(2026122902));
+        $allowed = get_roles_with_capability($capability, CAP_ALLOW);
+        $this->assertArrayHasKey($roles['teacher'], $allowed);
+        $this->assertArrayHasKey($roles['editingteacher'], $allowed);
+        $this->assertArrayNotHasKey($roles['manager'], $allowed);
     }
 }

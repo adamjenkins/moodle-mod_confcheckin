@@ -291,7 +291,7 @@ class ticket_shop {
             // The last fifth stands out.
             $few = $left * 5 <= (int) $type->capacity;
             $text = get_string($few ? 'fewleft' : 'someleft', 'confcheckin', $left);
-            $details[] = $few ? html_writer::tag('strong', $text, ['class' => 'text-danger']) : $text;
+            $details[] = $few ? html_writer::tag('strong', $text) : $text;
         }
         if ($type->showmaxperuser) {
             // The category's limit counts as well, so the lower of the two is what one person can have.

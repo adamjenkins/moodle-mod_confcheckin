@@ -124,7 +124,7 @@ class ticket_category {
         $DB->update_record('confcheckin_category', (object) [
             'id' => $category->id, 'name' => $name, 'maxperuser' => $maxperuser,
         ]);
-        self::issue_held_back($confcheckinid, $skipped);
+        self::release($confcheckinid, $skipped);
         return (int) $category->id;
     }
 
@@ -145,7 +145,7 @@ class ticket_category {
         $skipped = self::skipped_grants($confcheckinid);
         $DB->set_field('confcheckin_tickettype', 'categoryid', null, ['categoryid' => $category->id]);
         $DB->delete_records('confcheckin_category', ['id' => $category->id]);
-        self::issue_held_back($confcheckinid, $skipped);
+        self::release($confcheckinid, $skipped);
     }
 
     /**
@@ -166,7 +166,7 @@ class ticket_category {
             'categoryid'   => $categoryid ? self::require_in_instance($confcheckinid, $categoryid)->id : null,
             'timemodified' => time(),
         ]);
-        self::issue_held_back($confcheckinid, $skipped);
+        self::release($confcheckinid, $skipped);
     }
 
     /**
@@ -327,7 +327,7 @@ class ticket_category {
      *
      * @param int $confcheckinid The confcheckin instance id
      * @param int|null $userid Only this person, or everyone
-     * @return \stdClass[] Each userid, tickettypeid, typename (not issued) and heldname
+     * @return \stdClass[] Each userid, tickettypeid, categoryid, typename (not issued) and heldname
      */
     public static function skipped_grants(int $confcheckinid, ?int $userid = null): array {
         global $DB;
@@ -357,6 +357,7 @@ class ticket_category {
                 $skipped[] = (object) [
                     'userid'       => $memberid,
                     'tickettypeid' => (int) $type->id,
+                    'categoryid'   => (int) $type->categoryid,
                     'typename'     => $type->name,
                     'heldname'     => implode(', ', array_unique(array_column($tickets, 'typename'))),
                 ];
@@ -385,10 +386,12 @@ class ticket_category {
      *
      * @param int $confcheckinid The activity
      * @param \stdClass[] $skipped skipped_grants() from before the change
+     * @param int $missed Set to how many were not issued because the type is sold out
      * @return \stdClass[] The tickets issued
      */
-    public static function issue_held_back(int $confcheckinid, array $skipped): array {
+    public static function issue_held_back(int $confcheckinid, array $skipped, int &$missed = 0): array {
         $issued = [];
+        $missed = 0;
         $userids = [];
         foreach ($skipped as $grant) {
             $userids[$grant->tickettypeid] ??= autogrant::user_ids($grant->tickettypeid);
@@ -401,9 +404,41 @@ class ticket_category {
                 if ($e->errorcode !== 'error:tickettypesoldout') {
                     throw $e;
                 }
+                $missed++;
             }
         }
         return array_values(array_filter($issued));
+    }
+
+    /**
+     * As issue_held_back(), after a change that can affect many people: tells the organiser on the next page
+     * how many automatic tickets it issued, and how many people got none because the type is sold out.
+     *
+     * @param int $confcheckinid The activity
+     * @param \stdClass[] $skipped skipped_grants() from before the change
+     * @return void
+     */
+    public static function release(int $confcheckinid, array $skipped): void {
+        $missed = 0;
+        $issued = count(self::issue_held_back($confcheckinid, $skipped, $missed));
+        if ($issued) {
+            \core\notification::info(get_string('heldbackissued', 'confcheckin', $issued));
+        }
+        if ($missed) {
+            \core\notification::warning(get_string('heldbackmissed', 'confcheckin', $missed));
+        }
+    }
+
+    /**
+     * How many automatic tickets a category's limit holds back now. Moving a type out of the category, or
+     * deleting the category, can issue them.
+     *
+     * @param int $confcheckinid The activity
+     * @param int $categoryid The category, or 0 for none
+     * @return int
+     */
+    public static function count_held_back(int $confcheckinid, int $categoryid): int {
+        return count(array_filter(self::skipped_grants($confcheckinid), fn($grant) => $grant->categoryid === $categoryid));
     }
 
     /**

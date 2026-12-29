@@ -720,6 +720,11 @@ class restore_confcheckin_activity_structure_step extends restore_activity_struc
                 $mappingname = in_array($field, ['eligibilitygroupid', 'addtogroupid'], true) ? 'group' : 'enrol';
                 $newid = $this->get_mappingid($mappingname, $tickettype->$field);
                 $DB->set_field('confcheckin_tickettype', $field, $newid ?: null, ['id' => $tickettype->id]);
+                if (!$newid && $field !== 'addtogroupid') {
+                    // Restored without the group or enrolment method that says who can get it: hidden
+                    // until an organiser has looked, not open to everybody.
+                    $DB->set_field('confcheckin_tickettype', 'visible', 0, ['id' => $tickettype->id]);
+                }
             }
 
             $soldcount = $DB->count_records('confcheckin_ticket', ['tickettypeid' => $tickettype->id]);

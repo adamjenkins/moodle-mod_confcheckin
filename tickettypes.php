@@ -107,7 +107,7 @@ if ($deleteid) {
     $DB->delete_records('confcheckin_tickettype', ['id' => $deleteid, 'confcheckin' => $confcheckin->id]);
     marker::delete_image($context, (int) $deleteid);
     // A ticket of the deleted type no longer counts towards its category's limit.
-    ticket_category::issue_held_back((int) $confcheckin->id, $skipped);
+    ticket_category::release((int) $confcheckin->id, $skipped);
     redirect(
         $pageurl,
         get_string('tickettypedeleted', 'confcheckin'),
@@ -135,7 +135,27 @@ if ($setdocument !== '') {
 $settype = optional_param('settype', 0, PARAM_INT);
 if ($settype) {
     require_sesskey();
-    ticket_category::set_type((int) $confcheckin->id, $settype, required_param('category', PARAM_INT));
+    $newcategoryid = required_param('category', PARAM_INT);
+    $settypenow = instance_helper::require_tickettype_in_instance((int) $confcheckin->id, $settype);
+    $heldback = (int) $settypenow->categoryid === $newcategoryid
+        ? 0 : ticket_category::count_held_back((int) $confcheckin->id, (int) $settypenow->categoryid);
+    if ($heldback && !$confirm) {
+        // The menu in the list saves at once, and tickets once issued are taken back one by one.
+        echo $OUTPUT->header();
+        echo $OUTPUT->confirm(
+            get_string('confirmmovetype', 'confcheckin', (object) [
+                'name'  => format_string($settypenow->name),
+                'count' => $heldback,
+            ]),
+            new moodle_url($pageurl, [
+                'settype' => $settype, 'category' => $newcategoryid, 'confirm' => 1, 'sesskey' => sesskey(),
+            ]),
+            $pageurl
+        );
+        echo $OUTPUT->footer();
+        exit;
+    }
+    ticket_category::set_type((int) $confcheckin->id, $settype, $newcategoryid);
     redirect($pageurl);
 }
 
@@ -165,6 +185,8 @@ $tickettypeform = new tickettype_form(new moodle_url($pageurl, $editid ? ['edit'
     'categoryoptions' => $categoryoptions,
     'groupoptions' => confcheckin_group_options((int) $course->id),
     'enroloptions' => $enroloptions,
+    'eligibilitygroupoptions' => confcheckin_group_options((int) $course->id, (int) ($edittickettype->eligibilitygroupid ?? 0)),
+    'eligibilityenroloptions' => confcheckin_enrol_options((int) $course->id, (int) ($edittickettype->eligibilityenrolid ?? 0)),
 ]);
 
 // Marker image draft area (MoodleMoot 2027 spec item 4): prepared for a new type
@@ -241,14 +263,16 @@ if ($tickettypeform->is_cancelled()) {
             }
         }
     }
+    // A requirement the type has now may name a group or method that is gone: it stays as it is.
+    $current = $edittickettype && (int) $edittickettype->id === $tickettypeid ? $edittickettype : null;
     if (
-        $eligibilitygroupid !== null
+        $eligibilitygroupid !== null && $eligibilitygroupid !== (int) ($current->eligibilitygroupid ?? 0)
             && !$DB->record_exists('groups', ['id' => $eligibilitygroupid, 'courseid' => $course->id])
     ) {
         throw new \moodle_exception('error:invalidautogrant', 'confcheckin');
     }
     if (
-        $eligibilityenrolid !== null
+        $eligibilityenrolid !== null && $eligibilityenrolid !== (int) ($current->eligibilityenrolid ?? 0)
             && !$DB->record_exists('enrol', ['id' => $eligibilityenrolid, 'courseid' => $course->id])
     ) {
         throw new \moodle_exception('error:invalidautogrant', 'confcheckin');
@@ -311,7 +335,7 @@ if ($tickettypeform->is_cancelled()) {
     }
 
     autogrant::save((int) $tickettypeid, $groupids, $enrolids);
-    ticket_category::issue_held_back((int) $confcheckin->id, $skipped);
+    ticket_category::release((int) $confcheckin->id, $skipped);
 
     file_save_draft_area_files(
         $formdata->markerimage_filemanager,

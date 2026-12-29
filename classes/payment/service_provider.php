@@ -103,6 +103,13 @@ class service_provider implements \core_payment\local\callback\service_provider 
         $context = \context_module::instance($cm->id);
         require_capability('mod/confcheckin:purchase', $context);
 
+        // The capability alone is not access: a suspended participant keeps the role, and the activity
+        // or its course may be hidden or restricted. The purchase page refuses them too (0.4.2 audit).
+        $course = get_course($confcheckin->course);
+        if (!can_access_course($course, null, '', true) || !get_fast_modinfo($course)->get_cm($cm->id)->uservisible) {
+            throw new \moodle_exception('error:invalidtickettype', 'confcheckin');
+        }
+
         // The account must be one this course can actually use: an account in a
         // context above this activity (system or a parent category), the same set
         // \core_payment\helper::get_payment_accounts_menu() offers in mod_form.php.

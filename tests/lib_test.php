@@ -108,4 +108,22 @@ final class lib_test extends advanced_testcase {
         $coursecontext = \context_course::instance($course->id);
         $this->assertFalse(confcheckin_pluginfile($course, $cm, $coursecontext, $area, [$tickettypeid, 'banquet.png'], false));
     }
+
+    /**
+     * The group or enrolment method a ticket type requires stays in the form's list when it is disabled or
+     * deleted: without it, saving the type opened it to everybody (0.4.2 audit).
+     */
+    public function test_a_lost_requirement_stays_in_the_options(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $enrolid = (int) $DB->get_field('enrol', 'id', ['courseid' => $course->id, 'enrol' => 'manual'], MUST_EXIST);
+        $DB->set_field('enrol', 'status', ENROL_INSTANCE_DISABLED, ['id' => $enrolid]);
+
+        $this->assertArrayNotHasKey($enrolid, confcheckin_enrol_options((int) $course->id));
+        $this->assertArrayHasKey($enrolid, confcheckin_enrol_options((int) $course->id, $enrolid));
+        $this->assertArrayHasKey(987654, confcheckin_enrol_options((int) $course->id, 987654));
+        $this->assertArrayNotHasKey(987654, confcheckin_group_options((int) $course->id));
+        $this->assertArrayHasKey(987654, confcheckin_group_options((int) $course->id, 987654));
+    }
 }

@@ -13,6 +13,9 @@ description: |
     submissions in the linked Conference program, group or enrolment-method
     eligibility, automatic free tickets for a group or enrolment method (with
     an Orphaned tickets report), and adding ticket holders to a group.
+  - **Ticket categories** such as Conference, Banquet or Workshop, each with a
+    limit on how many of its tickets one person can have, so that nobody gets
+    both the paid and the free banquet ticket.
   - **Getting a ticket:** paid tickets through Moodle's own payment system
     (`core_payment`) and the site's gateway; free types, promo codes and
     auto-grants issue a ticket straight away.
@@ -50,7 +53,7 @@ labels:
   - fully-free
 screenshots:
   - path: .camp/screenshots/01-buy-ticket.png
-    caption: 'An attendee buys or claims a ticket: a promo code box, an early-bird type outside its window, and paid types.'
+    caption: 'The activity page: tickets by category, what the attendee already has, and what they can still buy or claim.'
   - path: .camp/screenshots/02-my-ticket.png
     caption: 'An attendee''s ticket and check-in status, with links to their badge, ticket, receipt and certificate PDFs.'
   - path: .camp/screenshots/03-badge-pdf.png
@@ -60,7 +63,7 @@ screenshots:
   - path: .camp/screenshots/05-checkin-report.png
     caption: 'Tickets and check-in report: every participant''s ticket and check-in status, with manual check-in and remove buttons.'
   - path: .camp/screenshots/06-ticket-types.png
-    caption: 'Ticket types: price, capacity used, limit per user, presenter-only and a visibility switch (Volunteer is hidden).'
+    caption: 'Ticket types in a section per category, with price, tickets issued, limits and switches.'
   - path: .camp/screenshots/07-templates.png
     caption: Editing the badge template in the Moodle editor, with the available placeholders and the presentation line format.
   - path: .camp/screenshots/08-promo-codes.png

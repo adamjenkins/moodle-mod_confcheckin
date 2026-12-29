@@ -48,6 +48,17 @@ use mod_confcheckin\local\marker;
  */
 class tickettype_form extends \moodleform {
     /**
+     * The groups or enrolment methods a ticket type can require. Besides those to choose from, it has the
+     * one the type requires now, also when that is disabled or deleted.
+     *
+     * @param string $source group or enrol
+     * @return string[] Id => name, 0 first
+     */
+    private function eligibility_options(string $source): array {
+        return $this->_customdata['eligibility' . $source . 'options'] ?? $this->_customdata[$source . 'options'];
+    }
+
+    /**
      * Defines the form fields.
      *
      * Optional custom data:
@@ -215,7 +226,7 @@ class tickettype_form extends \moodleform {
             'select',
             'eligibilitygroupid',
             get_string('eligibilitygroup', 'confcheckin'),
-            $this->_customdata['groupoptions']
+            $this->eligibility_options('group')
         );
         $mform->setType('eligibilitygroupid', PARAM_INT);
         $mform->setDefault('eligibilitygroupid', 0);
@@ -225,7 +236,7 @@ class tickettype_form extends \moodleform {
             'select',
             'eligibilityenrolid',
             get_string('eligibilityenrol', 'confcheckin'),
-            $this->_customdata['enroloptions']
+            $this->eligibility_options('enrol')
         );
         $mform->setType('eligibilityenrolid', PARAM_INT);
         $mform->setDefault('eligibilityenrolid', 0);
@@ -341,13 +352,13 @@ class tickettype_form extends \moodleform {
         }
         if (
             !empty($data['eligibilitygroupid'])
-                && !array_key_exists((int) $data['eligibilitygroupid'], $this->_customdata['groupoptions'])
+                && !array_key_exists((int) $data['eligibilitygroupid'], $this->eligibility_options('group'))
         ) {
             $errors['eligibilitygroupid'] = get_string('error:invalidautogrant', 'confcheckin');
         }
         if (
             !empty($data['eligibilityenrolid'])
-                && !array_key_exists((int) $data['eligibilityenrolid'], $this->_customdata['enroloptions'])
+                && !array_key_exists((int) $data['eligibilityenrolid'], $this->eligibility_options('enrol'))
         ) {
             $errors['eligibilityenrolid'] = get_string('error:invalidautogrant', 'confcheckin');
         }
