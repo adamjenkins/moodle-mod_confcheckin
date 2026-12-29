@@ -159,7 +159,6 @@ $string['defaulttemplate:receiptfor'] = 'Receipt for: {$a}';
 $string['defaulttemplate:tickettype'] = 'Ticket type: {$a}';
 $string['deletedenrol'] = '(deleted enrolment method)';
 $string['deletedgroup'] = '(deleted group)';
-$string['deletedgroup'] = '(deleted group)';
 $string['delimiterend'] = 'Closing delimiter';
 $string['delimiterend_desc'] = 'The closing delimiter for a template placeholder, e.g. the `]]` in `[[fullname]]`. Changing this after templates have already been authored requires updating those templates to use the new delimiter -- their existing placeholders (in the old delimiter) will otherwise simply stop being recognised.';
 $string['delimiterstart'] = 'Opening delimiter';
